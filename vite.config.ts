@@ -1,10 +1,12 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { viteSingleFile } from 'vite-plugin-singlefile'
 
-// base './' so dist/index.html opens from a file location without a server.
+// Single inlined index.html with base './': module scripts fetched over file:// are blocked
+// by Chromium (CORS), inline ones are not. So the offline package is one self-contained file.
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), viteSingleFile()],
   test: {
     environment: 'jsdom',
     globals: true,
