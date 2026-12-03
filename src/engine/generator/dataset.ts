@@ -1,0 +1,454 @@
+// The dataset of one shift: a world, eighteen tables, truth labels and the
+// analytics rules that turn rows into alerts and incidents. Rows are generated
+// per hour bucket, in order, the first time a bucket is needed. The same seed
+// gives the same rows, whatever is queried first.
+import type { HourCtx, Source, TruthLabel } from './context'
+import { ALL_DECOYS, type Decoy } from './decoys'
+import { Rng } from './rng'
+import { ALL_RULES, type Rule, type RuleAlert } from './rules'
+import { ALL_SCHEMAS, SCHEMA_BY_NAME } from './schemas'
+import { crmSource } from './sources/crm'
+import { mailSource } from './sources/mail'
+import { networkSource } from './sources/network'
+import { signinSource } from './sources/signin'
+import { windowsSource } from './sources/windows'
+import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
+import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row } from './types'
+import { buildWorld, type World } from './world'
+
+export const DEFAULT_SOURCES: Source[] = [
+  windowsSource,
+  signinSource,
+  mailSource,
+  networkSource,
+  crmSource,
+]
+
+export interface DatasetOptions {
+  seed: string
+  /** Start of the shift, UTC ms. */
+  shiftStart: number
+  shiftHours?: number
+  /** Volume multiplier, 1 is the designed estate. */
+  density?: number
+  fullHistoryHours?: number
+  thinHistoryDays?: number
+  thinDensity?: number
+  timing?: Partial<Record<string, Partial<SourceTiming>>>
+  world?: { employees?: number; customers?: number }
+  sources?: Source[]
+  decoys?: Decoy[] | false
+  rules?: Rule[]
+}
+
+export interface DatasetStats {
+  rows: Record<string, number>
+  total: number
+  hoursGenerated: number
+  truth: number
+}
+
+export class Dataset {
+  readonly options: Required<
+    Omit<DatasetOptions, 'timing' | 'world' | 'sources' | 'decoys' | 'rules'>
+  >
+  readonly seed: string
+  readonly world: World
+  readonly tables = new Map<string, Table>()
+  readonly truth: TruthLabel[] = []
+  readonly rules: Rule[]
+  readonly sources: Source[]
+  readonly timing: Record<string, SourceTiming>
+  /** First and last instant for which rows exist, UTC ms. */
+  readonly rangeStart: number
+  readonly rangeEnd: number
+  readonly shiftStart: number
+  readonly shiftEnd: number
+  private nextBucket: number
+  private readonly firstBucket: number
+  private readonly lastBucket: number
+  private incidentCounter: number
+  private decoysApplied = false
+  private readonly decoys: Decoy[]
+
+  constructor(opts: DatasetOptions) {
+    this.options = {
+      seed: opts.seed,
+      shiftStart: opts.shiftStart,
+      shiftHours: opts.shiftHours ?? 8,
+      density: opts.density ?? 1,
+      fullHistoryHours: opts.fullHistoryHours ?? 24,
+      thinHistoryDays: opts.thinHistoryDays ?? 6,
+      thinDensity: opts.thinDensity ?? 0.1,
+    }
+    this.seed = opts.seed
+    this.world = buildWorld(opts.seed, opts.world)
+    for (const s of ALL_SCHEMAS) this.tables.set(s.name, new Table(s))
+    this.timing = {}
+    for (const [name, t] of Object.entries(DEFAULT_TIMING))
+      this.timing[name] = { ...t, ...(opts.timing?.[name] ?? {}) }
+    this.sources = opts.sources ?? DEFAULT_SOURCES
+    this.rules = opts.rules ?? ALL_RULES
+    this.decoys = opts.decoys === false ? [] : (opts.decoys ?? ALL_DECOYS)
+    this.shiftStart = Math.floor(opts.shiftStart / MINUTE) * MINUTE
+    this.shiftEnd = this.shiftStart + this.options.shiftHours * HOUR
+    this.rangeStart =
+      Math.floor(
+        (this.shiftStart -
+          this.options.fullHistoryHours * HOUR -
+          this.options.thinHistoryDays * 24 * HOUR) /
+          HOUR,
+      ) * HOUR
+    this.rangeEnd = Math.ceil(this.shiftEnd / HOUR) * HOUR
+    this.firstBucket = this.rangeStart / HOUR
+    this.lastBucket = this.rangeEnd / HOUR - 1
+    this.nextBucket = this.firstBucket
+    this.incidentCounter = 10000 + new Rng(`${opts.seed}:incidents`).int(0, 4000)
+  }
+
+  table(name: string): Table {
+    const t = this.tables.get(name)
+    if (!t) throw new Error(`Unknown table ${name}`)
+    return t
+  }
+
+  /** Density for an hour bucket: thin history, full history, shift. */
+  densityAt(ms: number): number {
+    const d = this.options.density
+    return ms < this.shiftStart - this.options.fullHistoryHours * HOUR
+      ? d * this.options.thinDensity
+      : d
+  }
+
+  /** Make sure every bucket up to and including the one holding `to` exists. */
+  ensure(to: number): void {
+    this.applyDecoys()
+    const target = Math.min(Math.floor((to - 1) / HOUR), this.lastBucket)
+    while (this.nextBucket <= target) {
+      this.generateBucket(this.nextBucket)
+      this.nextBucket++
+    }
+  }
+
+  ensureAll(): void {
+    this.ensure(this.rangeEnd)
+  }
+
+  /** Rows of a table in [from, to), visible at simulation time `now`. */
+  rows(table: string, from: number, to: number, now = Infinity): Row[] {
+    this.ensure(Math.min(to, now === Infinity ? to : Math.max(to, now)))
+    return this.table(table).window(from, to, now)
+  }
+
+  /** Context for scenario or decoy code that wants the source helpers at a given time. */
+  ctx(atMs: number, label: string, density = 1): HourCtx {
+    const hourStart = Math.floor(atMs / HOUR) * HOUR
+    return {
+      rng: new Rng(`${this.seed}:${label}:${hourStart}`),
+      world: this.world,
+      hourStart,
+      hourEnd: hourStart + HOUR,
+      density,
+      emit: (table, eventMs, row) => this.inject(table, eventMs, row),
+    }
+  }
+
+  /** Add one row that truly happened at `eventMs`. Stamps per table timing unless overridden. */
+  inject(table: string, eventMs: number, row: Row, override: Partial<SourceTiming> = {}): Row {
+    const t = this.table(table)
+    const timing = {
+      ...(this.timing[table] ?? { skewMs: 0, delayMeanMs: 60_000, delaySdMs: 20_000 }),
+      ...override,
+    }
+    const stamped = stamp(this.stampRng(table, eventMs), timing, eventMs)
+    row[TIME_COLUMN] = stamped.TimeGenerated
+    row[INGESTION_COLUMN] = stamped._IngestionTime
+    t.push(row)
+    return row
+  }
+
+  /** Add a row with TimeGenerated and _IngestionTime already set. */
+  injectRaw(table: string, row: Row): Row {
+    if (typeof row[TIME_COLUMN] !== 'number') throw new Error('injectRaw needs TimeGenerated')
+    if (typeof row[INGESTION_COLUMN] !== 'number') row[INGESTION_COLUMN] = row[TIME_COLUMN]
+    this.table(table).push(row)
+    return row
+  }
+
+  addTruth(label: TruthLabel): void {
+    this.truth.push(label)
+  }
+
+  /** Change the timing of a table from now on (rows already generated keep theirs). */
+  setTiming(table: string, timing: Partial<SourceTiming>): void {
+    this.timing[table] = {
+      ...(this.timing[table] ?? { skewMs: 0, delayMeanMs: 60_000, delaySdMs: 20_000 }),
+      ...timing,
+    }
+  }
+
+  stats(): DatasetStats {
+    const rows: Record<string, number> = {}
+    let total = 0
+    for (const [name, t] of this.tables) {
+      rows[name] = t.length
+      total += t.length
+    }
+    return {
+      rows,
+      total,
+      hoursGenerated: this.nextBucket - this.firstBucket,
+      truth: this.truth.length,
+    }
+  }
+
+  private stampRngCache = new Map<string, Rng>()
+  private stampRng(table: string, eventMs: number): Rng {
+    // One stream per table per hour, so stamping stays reproducible per bucket.
+    const key = `${table}:${Math.floor(eventMs / HOUR)}`
+    let r = this.stampRngCache.get(key)
+    if (!r) {
+      r = new Rng(`${this.seed}:stamp:${key}`)
+      if (this.stampRngCache.size > 4096) this.stampRngCache.clear()
+      this.stampRngCache.set(key, r)
+    }
+    return r
+  }
+
+  private applyDecoys(): void {
+    if (this.decoysApplied) return
+    this.decoysApplied = true
+    const rng = new Rng(`${this.seed}:decoys`)
+    for (const d of this.decoys) {
+      const label = d.apply(this, rng.fork(d.id))
+      if (label) this.truth.push(label)
+    }
+  }
+
+  private generateBucket(bucket: number): void {
+    const hourStart = bucket * HOUR
+    const density = this.densityAt(hourStart)
+    for (const source of this.sources) {
+      const ctx: HourCtx = {
+        rng: new Rng(`${this.seed}:${source.name}:${bucket}`),
+        world: this.world,
+        hourStart,
+        hourEnd: hourStart + HOUR,
+        density,
+        emit: (table, eventMs, row) => this.inject(table, eventMs, row),
+      }
+      source.run(ctx)
+    }
+    this.runRules(hourStart)
+  }
+
+  private runRules(hourStart: number): void {
+    const hourEnd = hourStart + HOUR
+    const rng = new Rng(`${this.seed}:rules:${hourStart / HOUR}`)
+    const view = {
+      hourStart,
+      hourEnd,
+      world: this.world,
+      rows: (table: string, from: number, to: number) => this.table(table).window(from, to),
+    }
+    for (const rule of this.rules) {
+      const alerts = rule.evaluate(view)
+      for (const a of alerts) this.emitAlert(rule, a, hourEnd, rng)
+    }
+  }
+
+  private emitAlert(rule: Rule, a: RuleAlert, runTime: number, rng: Rng): void {
+    const alertId = rng.uuid()
+    const t = runTime + rng.int(5_000, 90_000)
+    const incidentNumber = this.incidentCounter++
+    const incidentId = rng.uuid()
+    this.inject('SecurityAlert', t, {
+      AlertName: rule.name,
+      AlertSeverity: rule.severity,
+      AlertType: rule.id,
+      CompromisedEntity: a.compromisedEntity,
+      Description: a.description ?? rule.description,
+      DisplayName: rule.name,
+      Entities: a.entities,
+      ExtendedProperties: {
+        Query: rule.query,
+        'Query Period': '01:00:00',
+        'Trigger Operator': 'GreaterThan',
+        'Trigger Threshold': '0',
+        'Search Query Results Overall Count': String(a.count ?? 1),
+        'Analytic Rule Ids': `["${rule.ruleGuid}"]`,
+        'Alert generation status': 'Full alert created',
+        'Data Sources': `["${a.table}"]`,
+        ...(a.extended ?? {}),
+      },
+      ProductName: 'Azure Sentinel',
+      ProviderName: 'ASI Scheduled Alerts',
+      RemediationSteps: '',
+      StartTime: a.startTime,
+      EndTime: a.endTime,
+      ProcessingEndTime: t,
+      Status: 'New',
+      SystemAlertId: alertId,
+      Tactics: rule.tactics.join(', '),
+      Techniques: rule.techniques.join(', '),
+      VendorName: 'Microsoft',
+      VendorOriginalId: alertId,
+      IsIncident: false,
+      ConfidenceLevel: 'Unknown',
+      ConfidenceScore: null,
+    })
+    // Like Sentinel, SecurityIncident gets one row per modification. Analysts
+    // read it with arg_max(TimeGenerated, *) by IncidentNumber.
+    const created = t + 2000
+    const incident: Row = {
+      IncidentName: incidentId,
+      IncidentNumber: incidentNumber,
+      Title: rule.name,
+      Description: rule.description,
+      Severity: rule.severity,
+      Status: 'New',
+      Classification: '',
+      ClassificationReason: '',
+      ClassificationComment: '',
+      Owner: { objectId: null, email: null, assignedTo: null, userPrincipalName: null },
+      Labels: [],
+      FirstActivityTime: a.startTime,
+      LastActivityTime: a.endTime,
+      CreatedTime: created,
+      LastModifiedTime: created,
+      ClosedTime: null,
+      AlertIds: [alertId],
+      BookmarkIds: [],
+      Comments: [],
+      RelatedAnalyticRuleIds: [
+        `/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sentinel/providers/Microsoft.OperationalInsights/workspaces/law-noordkabel/providers/Microsoft.SecurityInsights/alertRules/${rule.ruleGuid}`,
+      ],
+      AdditionalData: {
+        alertsCount: 1,
+        bookmarksCount: 0,
+        commentsCount: 0,
+        alertProductNames: ['Azure Sentinel'],
+        tactics: rule.tactics,
+        techniques: rule.techniques,
+      },
+      ProviderName: 'Azure Sentinel',
+      ProviderIncidentId: String(incidentNumber),
+      ModifiedBy: 'Incident creation',
+      Tasks: [],
+    }
+    this.inject('SecurityIncident', created, { ...incident })
+    // Incidents from earlier shifts were handled by the analysts on duty then.
+    const handled = created < this.shiftStart - 3 * HOUR && rng.chance(0.9)
+    if (handled) {
+      const analysts = this.world.employees.filter((e) => e.department === 'Security')
+      const analyst = rng.pick(analysts)
+      const owner = {
+        objectId: analyst.objectId,
+        email: analyst.email,
+        assignedTo: analyst.displayName,
+        userPrincipalName: analyst.upn,
+      }
+      const picked = created + rng.int(5 * MINUTE, 90 * MINUTE)
+      this.inject('SecurityIncident', picked, {
+        ...incident,
+        Status: 'Active',
+        Owner: owner,
+        LastModifiedTime: picked,
+        ModifiedBy: analyst.upn,
+      })
+      const closed = picked + rng.int(10 * MINUTE, 4 * HOUR)
+      const verdict: [string, string, string] = a.noise
+        ? rng.chance(0.6)
+          ? [
+              'FalsePositive',
+              'InaccurateData',
+              rng.pick([
+                'Bekende ruis, tuningticket staat open.',
+                'Zelfde bron als gisteren. Zie tuningticket.',
+                'Ruis, regel moet een exclusie krijgen.',
+              ]),
+            ]
+          : [
+              'BenignPositive',
+              'SuspiciousButExpected',
+              rng.pick(['Bekend, verwacht gedrag.', 'Gecontroleerd, verwacht.']),
+            ]
+        : rng.weighted([
+            [
+              [
+                'BenignPositive',
+                'SuspiciousButExpected',
+                rng.pick([
+                  'Gebruiker gebeld, bevestigd.',
+                  'Verwacht gedrag, afgestemd met beheer.',
+                  'Geplande actie, change aanwezig.',
+                  'Eigen activiteit, bevestigd via Teams.',
+                ]),
+              ],
+              60,
+            ],
+            [
+              [
+                'FalsePositive',
+                'IncorrectAlertLogic',
+                rng.pick(['Regel te breed, zie tuningticket.', 'Drempel te laag voor dit kanaal.']),
+              ],
+              15,
+            ],
+            [
+              [
+                'FalsePositive',
+                'InaccurateData',
+                'Tijdzone in de bron klopt niet, zie TIJD-notitie.',
+              ],
+              10,
+            ],
+            [
+              [
+                'Undetermined',
+                '',
+                rng.pick([
+                  'Geen reactie van de gebruiker, geen verdere sporen.',
+                  'Niet te herleiden, gesloten na 2 dagen zonder vervolg.',
+                ]),
+              ],
+              15,
+            ],
+          ] as const)
+      this.inject('SecurityIncident', closed, {
+        ...incident,
+        Status: 'Closed',
+        Owner: owner,
+        LastModifiedTime: closed,
+        ClosedTime: closed,
+        ModifiedBy: analyst.upn,
+        Classification: verdict[0],
+        ClassificationReason: verdict[1],
+        ClassificationComment: verdict[2],
+        Comments: [
+          {
+            message: verdict[2],
+            author: { name: analyst.displayName, email: analyst.email },
+            createdTimeUtc: closed,
+          },
+        ],
+        AdditionalData: {
+          ...(incident.AdditionalData as Record<string, unknown>),
+          commentsCount: 1,
+        },
+      })
+    }
+    if (a.noise && created >= this.shiftStart - 3 * HOUR) {
+      this.truth.push({
+        id: `rule-noise:${rule.id}:${incidentNumber}`,
+        kind: 'rule-noise',
+        title: `${rule.name} (incident ${incidentNumber})`,
+        explanation: a.noise,
+        pointers: [{ table: 'SecurityIncident', column: 'IncidentNumber', value: incidentNumber }],
+        at: a.startTime,
+      })
+    }
+  }
+}
+
+export { SCHEMA_BY_NAME }

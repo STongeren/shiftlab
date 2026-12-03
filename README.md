@@ -10,7 +10,7 @@ In het Nederlands: een offline oefenwerkplek voor SOC-analisten, gebouwd rond di
 
 ## Status
 
-Work in progress. Foundation only. See docs/ARCHITECTUUR.md and docs/DATAMODEL.md.
+Work in progress. The data generator is in place: a seeded fictional telco, eighteen Sentinel-shaped tables, decoys with truth labels, analytics rules that produce alerts and incidents. No query engine or UI yet. See docs/ARCHITECTUUR.md, docs/DATAMODEL.md, docs/TIJD.md and docs/REALISME-TODO.md.
 
 ## Run
 
@@ -33,11 +33,19 @@ Open `dist/index.html` directly from the file system.
 npm test
 ```
 
+Generate one shift and write a hundred random rows per table to `tmp/samples`, with counts and timings:
+
+```
+npm run sample
+```
+
 ## Docs
 
 | File | What |
 |---|---|
 | docs/ARCHITECTUUR.md | engine, tables, KQL, workplace, grader, debrief |
+| docs/TIJD.md | clocks, skew, ingestion delay, activity curve |
+| docs/REALISME-TODO.md | what still differs from a real workspace, and when it gets fixed |
 | docs/DATAMODEL.md | every table with its columns |
 | docs/EIGENDOM.md | ownership and licence |
 | docs/CBW.md | Dutch incident notification rules, with sources |

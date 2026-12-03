@@ -1,0 +1,449 @@
+import { describe, expect, it } from 'vitest'
+import {
+  Dataset,
+  HOUR,
+  SCHEMA_BY_NAME,
+  evaluateMailAuth,
+  type MailDomainPolicy,
+} from '../src/engine/generator'
+import { localParts } from '../src/engine/generator/time'
+import { LOGON_TYPE_NAME } from '../src/engine/generator/sources/windows'
+
+// Tuesday 2026-12-08 07:00 Amsterdam.
+const SHIFT = Date.UTC(2026, 11, 8, 6, 0, 0)
+const small = { thinHistoryDays: 1, fullHistoryHours: 6, density: 0.4 }
+
+function build(seed = 'test', extra: Partial<ConstructorParameters<typeof Dataset>[0]> = {}) {
+  return new Dataset({ seed, shiftStart: SHIFT, ...small, ...extra })
+}
+
+function dump(ds: Dataset): string {
+  const out: string[] = []
+  for (const [name, t] of ds.tables) out.push(name, JSON.stringify(t.rows))
+  return out.join('\n')
+}
+
+describe('reproducibility', () => {
+  it('same seed gives the same rows, different seed does not', () => {
+    const a = build('alpha')
+    const b = build('alpha')
+    const c = build('beta')
+    a.ensureAll()
+    b.ensureAll()
+    c.ensureAll()
+    expect(dump(a)).toBe(dump(b))
+    expect(dump(a)).not.toBe(dump(c))
+  }, 60_000)
+
+  it('does not depend on which window is asked for first', () => {
+    const a = build('order')
+    a.ensureAll()
+    const b = build('order')
+    b.rows('SigninLogs', b.shiftStart + 2 * HOUR, b.shiftStart + 3 * HOUR)
+    b.rows('SecurityEvent', b.rangeStart, b.rangeStart + HOUR)
+    b.ensureAll()
+    expect(dump(a)).toBe(dump(b))
+    expect(a.truth.map((t) => t.id)).toEqual(b.truth.map((t) => t.id))
+  }, 60_000)
+})
+
+describe('schema discipline', () => {
+  it('every row only uses columns that exist in its table schema', () => {
+    const ds = build('schema')
+    ds.ensureAll()
+    for (const [name, t] of ds.tables) {
+      const cols = SCHEMA_BY_NAME[name].columns
+      const unknown = new Set<string>()
+      for (const r of t.rows) for (const k of Object.keys(r)) if (!(k in cols)) unknown.add(k)
+      expect([name, [...unknown]]).toEqual([name, []])
+    }
+  }, 60_000)
+
+  it('every row carries TimeGenerated and an ingestion time that is not before the event', () => {
+    const ds = build('time')
+    ds.ensureAll()
+    let checked = 0
+    for (const [name, t] of ds.tables) {
+      const skew = ds.timing[name]?.skewMs ?? 0
+      for (const r of t.rows) {
+        expect(typeof r.TimeGenerated).toBe('number')
+        // Event time is TimeGenerated minus the source skew; ingestion is after the event.
+        expect((r._IngestionTime as number) + 1).toBeGreaterThan((r.TimeGenerated as number) - skew)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(10_000)
+  }, 60_000)
+
+  it('a row is invisible until the simulation clock passes its ingestion time', () => {
+    const ds = build('visible')
+    // 10:00-11:00 Amsterdam: the CRM export runs ten minutes behind.
+    const from = ds.shiftStart + 3 * HOUR
+    const to = from + HOUR
+    const all = ds.rows('CrmAudit_CL', from, to)
+    const early = ds.rows('CrmAudit_CL', from, to, from + 5 * 60_000)
+    expect(all.length).toBeGreaterThan(0)
+    expect(early.length).toBeLessThan(all.length)
+  }, 60_000)
+})
+
+describe('volumes follow the clock', () => {
+  it('night is much quieter than mid-morning for Windows, sign-ins, mail and firewall', () => {
+    const ds = build('clock', { fullHistoryHours: 24, thinHistoryDays: 0 })
+    ds.ensureAll()
+    // 02:00 and 10:00 Amsterdam on the day before the shift (CET, UTC+1).
+    const night = Date.UTC(2026, 11, 7, 1)
+    const day = Date.UTC(2026, 11, 7, 9)
+    expect(localParts(night).hour).toBe(2)
+    expect(localParts(day).hour).toBe(10)
+    for (const table of [
+      'SecurityEvent',
+      'SigninLogs',
+      'EmailEvents',
+      'CommonSecurityLog',
+      'DnsEvents',
+    ]) {
+      const n = ds.table(table).window(night, night + HOUR).length
+      const d = ds.table(table).window(day, day + HOUR).length
+      expect(d, table).toBeGreaterThan(n * 3)
+    }
+  }, 60_000)
+
+  it('stores are silent at night and on Sunday, the portal is not', () => {
+    const ds = build('stores', { fullHistoryHours: 24, thinHistoryDays: 2 })
+    ds.ensureAll()
+    const sundayNoon = Date.UTC(2026, 11, 6, 11)
+    expect(localParts(sundayNoon).weekday).toBe(0)
+    const storeRows = ds
+      .table('CrmAudit_CL')
+      .window(sundayNoon, sundayNoon + HOUR)
+      .filter((r) => r.Channel === 'store')
+    expect(storeRows.length).toBe(0)
+    const night = Date.UTC(2026, 11, 7, 2)
+    expect(
+      ds
+        .table('CrmAudit_CL')
+        .window(night, night + HOUR)
+        .filter((r) => r.Channel === 'store').length,
+    ).toBe(0)
+    expect(ds.table('PortalLogin_CL').window(sundayNoon, sundayNoon + HOUR).length).toBeGreaterThan(
+      0,
+    )
+  }, 60_000)
+})
+
+describe('Windows event conventions', () => {
+  it('uses only known event ids, maps audit failure to Level 16, and never writes 7045 to SecurityEvent', () => {
+    const ds = build('win')
+    ds.ensureAll()
+    const known = new Set([
+      4624, 4625, 4634, 4647, 4648, 4672, 4688, 4689, 4698, 4720, 4728, 4732, 4740, 4768, 4769,
+      4771, 4776, 5140, 4663, 1102,
+    ])
+    const rows = ds.table('SecurityEvent').rows
+    const ids = new Set<number>()
+    for (const r of rows) {
+      ids.add(r.EventID as number)
+      expect(known.has(r.EventID as number), String(r.EventID)).toBe(true)
+      expect(r.EventID).not.toBe(7045)
+      expect(r.Channel).toBe('Security')
+      if (r.EventID === 4625 || r.EventID === 4771) expect(r.Level).toBe('16')
+      else expect(r.Level).toBe('8')
+      if (r.EventID === 4624) {
+        expect(r.LogonTypeName).toBe(`${r.LogonType} - ${LOGON_TYPE_NAME[r.LogonType as number]}`)
+        expect(String(r.Account)).toMatch(/^[A-Z ]+\\.+/)
+      }
+      if (r.EventID === 4688) {
+        expect(String(r.NewProcessName)).toMatch(/^[A-Z]:\\/)
+        expect(String(r.CommandLine).length).toBeGreaterThan(0)
+        expect(String(r.NewProcessId)).toMatch(/^0x/)
+      }
+      if (r.EventID === 4625)
+        expect(['0xc000006a', '0xc0000064', '0xc0000234', '0xc0000071', '0xc0000072']).toContain(
+          r.SubStatus,
+        )
+    }
+    for (const id of [4624, 4625, 4634, 4672, 4688, 4768, 4769, 4776])
+      expect(ids.has(id), String(id)).toBe(true)
+  }, 60_000)
+
+  it('writes 7045 only to the System log in Event, and Sysmon to its own channel', () => {
+    const ds = build('event', { fullHistoryHours: 24, thinHistoryDays: 6, density: 0.2 })
+    ds.ensureAll()
+    const ev = ds.table('Event').rows
+    for (const r of ev) {
+      if (r.EventID === 7045) {
+        expect(r.EventLog).toBe('System')
+        expect(r.Source).toBe('Service Control Manager')
+      }
+      if (r.Source === 'Microsoft-Windows-Sysmon')
+        expect(r.EventLog).toBe('Microsoft-Windows-Sysmon/Operational')
+    }
+    expect(ev.some((r) => r.Source === 'Microsoft-Windows-Sysmon' && r.EventID === 1)).toBe(true)
+  }, 90_000)
+})
+
+describe('mail authentication', () => {
+  const pol = (domain: string, p: Partial<MailDomainPolicy>): MailDomainPolicy => ({
+    domain,
+    spf: true,
+    dkim: true,
+    dmarc: 'reject',
+    ips: ['198.51.100.25'],
+    ...p,
+  })
+  const nk = pol('noordkabel.example', {})
+  const partner = pol('partner.example', { dmarc: 'none', ips: ['192.0.2.10'] })
+  const noDmarc = pol('nodmarc.example', { dmarc: null, ips: ['192.0.2.20'] })
+  const cases: [
+    string,
+    Parameters<typeof evaluateMailAuth>[0],
+    Partial<ReturnType<typeof evaluateMailAuth>>,
+  ][] = [
+    [
+      'own domain from own IP, signed',
+      {
+        mailFromPolicy: nk,
+        mailFromDomain: nk.domain,
+        fromPolicy: nk,
+        fromDomain: nk.domain,
+        senderIp: '198.51.100.25',
+        dkimDomain: nk.domain,
+        dkimPolicy: nk,
+      },
+      { SPF: 'pass', DKIM: 'pass', DMARC: 'pass', CompAuth: 'pass' },
+    ],
+    [
+      'spoof of own domain from the internet, unsigned',
+      {
+        mailFromPolicy: nk,
+        mailFromDomain: nk.domain,
+        fromPolicy: nk,
+        fromDomain: nk.domain,
+        senderIp: '203.0.113.9',
+        dkimDomain: null,
+      },
+      { SPF: 'fail', DKIM: 'none', DMARC: 'fail', CompAuth: 'fail', Reason: '000' },
+    ],
+    [
+      'spoof of own domain with a foreign MAIL FROM',
+      {
+        mailFromPolicy: undefined,
+        mailFromDomain: 'bulk-sender.example',
+        fromPolicy: nk,
+        fromDomain: nk.domain,
+        senderIp: '203.0.113.9',
+        dkimDomain: null,
+      },
+      { SPF: 'none', DKIM: 'none', DMARC: 'fail', CompAuth: 'fail' },
+    ],
+    [
+      'partner with p=none from its listed IP',
+      {
+        mailFromPolicy: partner,
+        mailFromDomain: partner.domain,
+        fromPolicy: partner,
+        fromDomain: partner.domain,
+        senderIp: '192.0.2.10',
+        dkimDomain: partner.domain,
+        dkimPolicy: partner,
+      },
+      { SPF: 'pass', DKIM: 'pass', DMARC: 'pass', CompAuth: 'pass' },
+    ],
+    [
+      'partner with p=none from a wrong IP, unsigned',
+      {
+        mailFromPolicy: partner,
+        mailFromDomain: partner.domain,
+        fromPolicy: partner,
+        fromDomain: partner.domain,
+        senderIp: '203.0.113.50',
+        dkimDomain: null,
+      },
+      { SPF: 'softfail', DKIM: 'none', DMARC: 'fail', CompAuth: 'fail', Reason: '001' },
+    ],
+    [
+      'forwarded mail: SPF breaks, DKIM survives',
+      {
+        mailFromPolicy: partner,
+        mailFromDomain: partner.domain,
+        fromPolicy: partner,
+        fromDomain: partner.domain,
+        senderIp: '203.0.113.50',
+        dkimDomain: partner.domain,
+        dkimPolicy: partner,
+      },
+      { SPF: 'softfail', DKIM: 'pass', DMARC: 'pass', CompAuth: 'pass' },
+    ],
+    [
+      'mailing list: body changed, DKIM breaks, SPF of the list passes but is not aligned',
+      {
+        mailFromPolicy: pol('list.example', { ips: ['192.0.2.99'], dmarc: 'none' }),
+        mailFromDomain: 'list.example',
+        fromPolicy: partner,
+        fromDomain: partner.domain,
+        senderIp: '192.0.2.99',
+        dkimDomain: partner.domain,
+        dkimPolicy: partner,
+        dkimBroken: true,
+      },
+      { SPF: 'pass', DKIM: 'fail', DMARC: 'fail', CompAuth: 'fail' },
+    ],
+    [
+      'no DMARC record, SPF aligned',
+      {
+        mailFromPolicy: noDmarc,
+        mailFromDomain: noDmarc.domain,
+        fromPolicy: noDmarc,
+        fromDomain: noDmarc.domain,
+        senderIp: '192.0.2.20',
+        dkimDomain: null,
+      },
+      { SPF: 'pass', DKIM: 'none', DMARC: 'bestguesspass', CompAuth: 'pass', Reason: '109' },
+    ],
+    [
+      'no DMARC record, authenticated but not aligned',
+      {
+        mailFromPolicy: pol('esp.example', { ips: ['192.0.2.77'] }),
+        mailFromDomain: 'esp.example',
+        fromPolicy: noDmarc,
+        fromDomain: noDmarc.domain,
+        senderIp: '192.0.2.77',
+        dkimDomain: 'esp.example',
+        dkimPolicy: pol('esp.example', {}),
+      },
+      { SPF: 'pass', DKIM: 'pass', DMARC: 'none', CompAuth: 'softpass', Reason: '601' },
+    ],
+    [
+      'nothing published anywhere',
+      {
+        mailFromPolicy: undefined,
+        mailFromDomain: 'random.example',
+        fromPolicy: undefined,
+        fromDomain: 'random.example',
+        senderIp: '203.0.113.1',
+        dkimDomain: null,
+      },
+      { SPF: 'none', DKIM: 'none', DMARC: 'none', CompAuth: 'none' },
+    ],
+    [
+      'subdomain alignment is relaxed',
+      {
+        mailFromPolicy: pol('bounce.partner.example', { ips: ['192.0.2.10'], dmarc: null }),
+        mailFromDomain: 'bounce.partner.example',
+        fromPolicy: partner,
+        fromDomain: partner.domain,
+        senderIp: '192.0.2.10',
+        dkimDomain: null,
+      },
+      { SPF: 'pass', DMARC: 'pass', CompAuth: 'pass' },
+    ],
+  ]
+  for (const [name, input, expected] of cases) {
+    it(name, () => {
+      expect(evaluateMailAuth(input)).toMatchObject(expected)
+    })
+  }
+})
+
+describe('telco tables', () => {
+  it('every CRM SIM swap gets a SimChange row for the same number within five minutes', () => {
+    const ds = build('swap', { fullHistoryHours: 24, thinHistoryDays: 0, density: 1 })
+    ds.ensureAll()
+    const crm = ds.table('CrmAudit_CL').rows.filter((r) => r.Action === 'SimSwap')
+    const sim = ds.table('SimChange_CL').rows.filter((r) => r.ChangeType === 'SimSwap')
+    expect(crm.length).toBeGreaterThan(5)
+    for (const c of crm) {
+      const match = sim.find(
+        (s) =>
+          s.Msisdn === c.Msisdn &&
+          Math.abs((s.TimeGenerated as number) - (c.TimeGenerated as number)) < 5 * 60_000 + 41_000,
+      )
+      expect(match, `${c.Msisdn} ${c.AgentId}`).toBeTruthy()
+    }
+    // Swaps per day within a plausible band for 50,000 customers.
+    const perDay = sim.length / ((ds.rangeEnd - ds.rangeStart) / (24 * HOUR))
+    expect(perDay).toBeGreaterThan(4)
+    expect(perDay).toBeLessThan(40)
+  }, 90_000)
+
+  it('phone and store agents verify, the portal verifies by login', () => {
+    const ds = build('verify')
+    ds.ensureAll()
+    const rows = ds.table('CrmAudit_CL').rows
+    expect(
+      rows
+        .filter((r) => r.Channel === 'portal')
+        .every((r) => r.VerificationMethod === 'PortalLogin'),
+    ).toBe(true)
+    expect(rows.some((r) => r.Channel === 'store' && r.VerificationMethod === 'IDDocument')).toBe(
+      true,
+    )
+  }, 60_000)
+})
+
+describe('rules, decoys and truth', () => {
+  it('places six decoys, fires the scanner rule with a noise label, and closes old incidents', () => {
+    const ds = build('truth', { fullHistoryHours: 24, thinHistoryDays: 1, density: 0.6 })
+    ds.ensureAll()
+    const decoys = ds.truth.filter((t) => t.kind === 'decoy')
+    expect(decoys.map((d) => d.id).sort()).toEqual([
+      'decoy:fat-finger',
+      'decoy:marketing-mail',
+      'decoy:mfa-registration',
+      'decoy:night-admin',
+      'decoy:scanner',
+      'decoy:stale-monitoring',
+    ])
+    const alerts = ds.table('SecurityAlert').rows
+    expect(alerts.some((a) => a.AlertType === 'NK-003')).toBe(true)
+    expect(ds.truth.some((t) => t.kind === 'rule-noise' && t.id.includes('NK-003'))).toBe(true)
+    const incidents = ds.table('SecurityIncident').rows
+    const closed = incidents.filter((i) => i.Status === 'Closed')
+    expect(closed.length).toBeGreaterThan(0)
+    for (const c of closed) {
+      expect((c.ClosedTime as number) < ds.shiftStart).toBe(true)
+      expect(c.Classification).not.toBe('')
+    }
+    // Every incident number has a creation row with Status New.
+    const numbers = new Set(incidents.map((i) => i.IncidentNumber))
+    for (const n of numbers)
+      expect(incidents.some((i) => i.IncidentNumber === n && i.Status === 'New')).toBe(true)
+  }, 90_000)
+
+  it('exposes the KQL text and MITRE fields of every rule', () => {
+    const ds = build('rules')
+    for (const r of ds.rules) {
+      expect(r.query).toContain('TimeGenerated > ago(')
+      expect(r.tactics.length).toBeGreaterThan(0)
+      expect(r.techniques[0]).toMatch(/^T\d{4}/)
+    }
+  })
+})
+
+describe('injection and timing', () => {
+  it('stamps injected rows with the table skew and lets a shift override timing', () => {
+    const ds = build('inject')
+    const at = ds.shiftStart + 10 * 60_000
+    const row = ds.inject('CommonSecurityLog', at, {
+      DeviceVendor: 'Palo Alto Networks',
+      Activity: 'TRAFFIC',
+    })
+    expect(row.TimeGenerated).toBe(at + ds.timing.CommonSecurityLog.skewMs)
+    expect(row._IngestionTime as number).toBeGreaterThan(at)
+    ds.setTiming('SimChange_CL', { skewMs: -3600_000, delayMeanMs: 40 * 60_000, delaySdMs: 1000 })
+    const late = ds.inject('SimChange_CL', at, { Msisdn: '+31600000000' })
+    expect(late.TimeGenerated).toBe(at - 3600_000)
+    expect((late._IngestionTime as number) - at).toBeGreaterThan(35 * 60_000)
+  })
+
+  it('generates the full history and the first shift hour at density 1 within budget', () => {
+    const ds = new Dataset({ seed: 'perf', shiftStart: SHIFT })
+    const t0 = performance.now()
+    ds.ensure(ds.shiftStart + HOUR)
+    const ms = performance.now() - t0
+    const stats = ds.stats()
+    expect(stats.total).toBeGreaterThan(150_000)
+    expect(ms).toBeLessThan(8000)
+  }, 60_000)
+})
