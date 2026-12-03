@@ -1,0 +1,24 @@
+:root {
+  color-scheme: dark;
+  --bg: #1b1a19;
+  --panel: #292827;
+  --line: #3b3a39;
+  --text: #f3f2f1;
+  --muted: #a19f9d;
+  --accent: #2899f5;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
