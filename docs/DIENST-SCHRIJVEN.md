@@ -79,7 +79,7 @@ Wie spreekt is een rol uit het rooster (`{ role: 'l2' }`, `lead`, `cert`, `noc`,
 
 `timing` met een `where` geldt alleen voor de rijen waarvan die kolommen kloppen: zo loopt de proxy in CET terwijl de firewall in dezelfde tabel in UTC blijft. Een `alert` met `provider` komt uit een ander product dan de eigen regels, bijvoorbeeld Identity Protection.
 
-**Cast per seed.** `cast(world, rng)` kiest wie deze seed de hoofdrollen speelt (wie klikte, van wie het wachtwoord op de jump host stond) en geeft een `Record<string, string>` terug. In de tekst van injects, onderwerpen, transcripts en alert-entiteiten verwijs je ernaar met `{sleutel}`; de motor vult dat in. Een `script` leest dezelfde namen uit `c.cast` en zoekt de medewerker op via `world.employeeByUpn`, zodat de logs en de verhaaltekst over dezelfde persoon gaan.
+**Cast per seed.** `cast(world, rng)` kiest wie deze seed de hoofdrollen speelt (wie klikte, van wie het wachtwoord op de jump host stond) en geeft een `Record<string, string>` terug. In de tekst van injects, onderwerpen, transcripts en alert-entiteiten verwijs je ernaar met `{sleutel}`; de motor vult dat in, en ook in de aanvalsstappen, de senior-voorbeelden en de debrief (niet in patronen en queries). Een `script` leest dezelfde namen uit `c.cast` en zoekt de medewerker op via `world.employeeByUpn`, zodat de logs en de verhaaltekst over dezelfde persoon gaan.
 
 Uit Rustige nacht:
 
@@ -140,6 +140,12 @@ Een verwachte handeling wijst naar het journaal van de speler: de soort handelin
   why: 'Status New naar Active telt voor de SLA. Wat niemand pakt, ziet niemand.' }
 ```
 
+Hoe de matcher kijkt:
+
+- `kind` is exact, met een uitzondering: `logs.bookmark` telt ook een hele query als bewijs (`logs.bookmark.query`).
+- `detail` vergelijkt velden in de details, en bij chatverzoeken ook in de actie zelf: `{ kind: 'chat.noc-request', detail: { subtype: 'isolate' } }`.
+- `text` zoekt in het label en de details, hoofdletterongevoelig. Een lijst betekent: een van deze. Handelingen op een incident dragen de titel van dat incident mee (`incidentTitle`), dus `{ kind: 'incident.close', text: 'domain controller', detail: { classification: 'BenignPositive' } }` raakt alleen het sluiten van dat incident, ook al verschilt het nummer per seed.
+
 `why` is wat de speler leest als de handeling gemist is. Geen rood kruis zonder uitleg. Met `forbidden: true` beschrijf je wat niet mag (een klantdossier openen zonder incident); doen kost dan het gewicht.
 
 Volgorde-eisen staan apart in `order`: dit voor dat, met de reden. Bewijs vastleggen voordat je een account laat blokkeren. Escaleren met de zeven CERT-vragen beantwoord. Bij een insider: fraudedesk als eigenaar, beperkte kring, bewijsborging, geen eigen blokkade zonder instructie.
@@ -148,7 +154,7 @@ Volgorde-eisen staan apart in `order`: dit voor dat, met de reden. Bewijs vastle
 
 Meldplicht per dienst staat in `notifications: { required: ['cbwEarly', 'cbw72', 'avg'], why }`. Zonder dat veld verwacht de nakijker geen melding, en kost een ingediende melding de tien meldingspunten: een melding zonder incident is ook fout.
 
-De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler.
+De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler, en moet zelf aan de rubriek voldoen (een test controleert dat). Incidentnummers verschillen per seed: schrijf `{nr:deel van de titel}` en de debrief maakt er "Incident 12289:" van.
 
 ```ts
 { field: 'ticket.when', label: 'Wanneer',
@@ -300,21 +306,22 @@ import type { Shift } from './format'
 
 export const mijnDienst: Shift = {
   meta: {
-    id: 'mijn-dienst',                 // kleine letters, cijfers, streepjes
+    id: 'mijn-dienst', // kleine letters, cijfers, streepjes
     name: '',
     telco: 'Noordkabel',
-    day: 'di', startLocal: '23:00',
-    hours: 3,                          // simtijd
+    day: 'di',
+    startLocal: '23:00',
+    hours: 3, // simtijd
     seeds: { prefix: 'mijn', count: 20 },
-    briefing: ``,                      // Nederlands, legt de klokfactor uit
+    briefing: ``, // Nederlands, legt de klokfactor uit
     levels: ['0', '1'],
-    density: 1,                        // ruisvolume, 1 is de ontworpen omvang
-    topic: '',                         // waar de dienst over gaat; alleen trainer en debrief
+    density: 1, // ruisvolume, 1 is de ontworpen omvang
+    topic: '', // waar de dienst over gaat; alleen trainer en debrief
   },
 
   // Optioneel: alleen als er per seed iets verschilt (wie klikte, welke host).
   cast(world, rng) {
-    return {}                          // sleutels gebruik je als {sleutel} in de teksten
+    return {} // sleutels gebruik je als {sleutel} in de teksten
   },
 
   // De eerste N incidenten staan aan op een niveau (N = LEVELS[niveau].incidents).
@@ -323,22 +330,25 @@ export const mijnDienst: Shift = {
     {
       id: '',
       title: '',
-      entry: 'siem-alert',             // of noc-ticket, servicedesk, external-cert, bank, fraud-rule, colleague
-      entryText: '',                   // wat de speler als eerste ziet
+      entry: 'siem-alert', // of noc-ticket, servicedesk, external-cert, bank, fraud-rule, colleague
+      entryText: '', // wat de speler als eerste ziet
       timeline: [
-        { id: '', atMin: 0,
+        {
+          id: '',
+          atMin: 0,
           technique: { id: 'T1566.002', name: 'Phishing: Spearphishing Link' },
           tactic: 'initial-access',
-          what: '',                    // een of twee zinnen Nederlands
-          entities: [],                // accounts, hosts, ip's die meedoen
-          evidence: [{ table: '', column: '', value: '' }] },
+          what: '', // een of twee zinnen Nederlands
+          entities: [], // accounts, hosts, ip's die meedoen
+          evidence: [{ table: '', column: '', value: '' }],
+        },
       ],
-      later: [],                       // wat pas na dagen zichtbaar wordt
+      later: [], // wat pas na dagen zichtbaar wordt
     },
   ],
 
   decoys: [
-    { id: '', title: '', explanation: '' },   // ruis die op een incident lijkt, en waarom het er geen is
+    { id: '', title: '', explanation: '' }, // ruis die op een incident lijkt, en waarom het er geen is
   ],
 
   injects: [
@@ -363,15 +373,13 @@ export const mijnDienst: Shift = {
   ],
 
   rubric: [
-    { field: 'ticket.what', label: '',
-      elements: [{ name: '', forms: [''], why: '' }],
-      senior: '' },
+    { field: 'ticket.what', label: '', elements: [{ name: '', forms: [''], why: '' }], senior: '' },
   ],
 
   debrief: {
     firstQuarter: '',
     consequences: [
-      { id: '', when: { missed: [''] }, text: '' },   // of when: { happened: { kind: '' } }
+      { id: '', when: { missed: [''] }, text: '' }, // of when: { happened: { kind: '' } }
     ],
     doubt: '',
     slow: [],
@@ -387,7 +395,7 @@ export const mijnDienst: Shift = {
     ],
   },
 
-  notifications: { required: [], why: '' },   // required: cbwEarly | cbw72 | avg
+  notifications: { required: [], why: '' }, // required: cbwEarly | cbw72 | avg
 }
 ```
 

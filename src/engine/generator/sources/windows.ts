@@ -942,7 +942,7 @@ function serverBackground(ctx: HourCtx, host: Host): void {
   // Scheduled and service processes under SYSTEM.
   const p = r.poisson((host.role === 'dc' ? 4 : 6) * opsActivity(hour) * ctx.density)
   for (let i = 0; i < p; i++) {
-    const name = r.weighted(host.role === 'dc' ? PROCESS_NAMES_DC : PROCESS_NAMES_SERVER)
+    const name = r.weighted(host.role === 'dc' ? PROCESS_NAMES_DC : serverProcesses(host.role))
     emitProcess(
       ctx,
       hour + r.int(0, 3599_000),
@@ -1210,4 +1210,22 @@ export const windowsSource: Source = {
     failedLogons(ctx)
     patchNight(ctx)
   },
+}
+
+/** Role-bound server software: IIS and app runtimes on app servers, SQL Server on SQL hosts. */
+const ROLE_BOUND: Record<string, readonly string[]> = {
+  'w3wp.exe': ['server'],
+  'java.exe': ['server'],
+  'node.exe': ['server'],
+  'sqlservr.exe': ['sql'],
+}
+const serverProcCache = new Map<string, readonly [string, number][]>()
+
+function serverProcesses(role: string): readonly [string, number][] {
+  let list = serverProcCache.get(role)
+  if (!list) {
+    list = PROCESS_NAMES_SERVER.filter(([n]) => !ROLE_BOUND[n] || ROLE_BOUND[n].includes(role))
+    serverProcCache.set(role, list)
+  }
+  return list
 }

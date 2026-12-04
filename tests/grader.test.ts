@@ -201,10 +201,46 @@ describe('grader', () => {
     expect(sla?.ok).toBe(true)
     const late = gradeOf(
       goodNight().map((a) =>
-        a.kind === 'incident.assign' ? { ...a, at: START + 150 * MINUTE } : a,
+        a.kind === 'incident.assign' || a.kind === 'incident.close'
+          ? { ...a, at: START + 150 * MINUTE }
+          : a,
       ),
     )
     expect(late.speed.items.find((s) => s.incident === 10836)?.ok).toBe(false)
+  })
+
+  it('closing straight away counts as picking the incident up', () => {
+    const j = goodNight().filter((a) => a.kind !== 'incident.assign')
+    expect(gradeOf(j).speed.items.find((s) => s.incident === 10836)?.ok).toBe(true)
+  })
+
+  it('an inherited incident due at the start of the shift gets the first quarter', () => {
+    // 10839 was raised an hour before the shift; Low has a 60 minute SLA
+    const j = [...goodNight(), act(12, 'incident.assign', { incident: 10839 })]
+    const sla = gradeOf(j).speed.items.find((s) => s.incident === 10839)
+    expect(sla?.due).toBe(START + 15 * MINUTE)
+    expect(sla?.ok).toBe(true)
+  })
+
+  it('two actions on a paused clock keep their journal order', () => {
+    // read the handover and close in the same simulated minute, in that order
+    const j = goodNight().map((a) =>
+      a.kind === 'incident.close' ? { ...a, at: START + 3 * MINUTE } : a,
+    )
+    j.sort((a, b) => a.at - b.at)
+    const rule = gradeOf(j).order.items.find(
+      (o) => o.before === 'read-handover' && o.after === 'close-with-reason',
+    )
+    expect(rule?.ok).toBe(true)
+    // the other way round is still wrong
+    const k = j.map((a) => (a.kind === 'mail.open' ? { ...a, at: START + 3 * MINUTE } : a))
+    const mail = k.findIndex((a) => a.kind === 'mail.open')
+    const [m] = k.splice(mail, 1)
+    k.splice(k.findIndex((a) => a.kind === 'incident.close') + 1, 0, m)
+    const wrong = gradeOf(k).order.items.find(
+      (o) => o.before === 'read-handover' && o.after === 'close-with-reason',
+    )
+    expect(wrong?.ok).toBe(false)
   })
 
   it('a notification without a notifiable incident costs the notification points', () => {

@@ -47,6 +47,10 @@ export function Debrief() {
     [st.journal, st.ticket, st.handover, st.notifications, st.clock.now],
   )
   const [previous] = useState(() => loadPrevious(run.shift.meta.id, run.level))
+  // outages and late sources of this level, with the reason the shift gives for them
+  const friction = run.injects.flatMap(({ inject }) =>
+    (inject.kind === 'outage' || inject.kind === 'timing') && inject.reason ? [inject.reason] : [],
+  )
   const [saved, setSaved] = useState(false)
 
   // the summary of this run replaces "vorige keer" the first time the debrief opens
@@ -313,6 +317,16 @@ export function Debrief() {
                   <li key={i}>{s}</li>
                 ))}
               </ul>
+              {friction.length > 0 && (
+                <>
+                  <div className="pane-sub">Wat er deze dienst haperde</div>
+                  <ul className="plain">
+                    {friction.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
               {run.shift.incidents.some((i) => i.later.length) && (
                 <>
                   <div className="pane-sub">Wat pas dagen later komt</div>

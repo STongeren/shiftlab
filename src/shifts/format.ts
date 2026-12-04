@@ -391,8 +391,12 @@ export interface Decoy {
 export interface ActionMatch {
   kind: string
   detail?: Record<string, string | number | boolean>
-  /** Free text that must appear in the action label or detail, case-insensitive. */
-  text?: string
+  /**
+   * Free text that must appear in the action label or detail, case-insensitive.
+   * A list means any of them. Actions on an incident carry its title in the
+   * detail (incidentTitle), so this is how a shift names an incident.
+   */
+  text?: string | string[]
 }
 
 export interface ExpectedAction {
@@ -599,17 +603,26 @@ export function validateShift(shift: Shift): string[] {
 }
 
 /** Does a journal entry satisfy a match? Detail values compare as strings. */
+/** Journal kinds that also count for an expected kind: a whole query kept as evidence is a bookmark too. */
+const KIND_ALIASES: Record<string, string[]> = {
+  'logs.bookmark': ['logs.bookmark.query'],
+}
+
 export function matchesAction(
   a: { kind: string; label: string; detail?: Record<string, unknown> },
   m: ActionMatch,
 ): boolean {
-  if (a.kind !== m.kind) return false
-  if (m.detail)
+  if (a.kind !== m.kind && !(KIND_ALIASES[m.kind] ?? []).includes(a.kind)) return false
+  if (m.detail) {
+    // chat actions keep their fields one level down, in detail.action
+    const nested = (a.detail?.action ?? undefined) as Record<string, unknown> | undefined
     for (const [k, v] of Object.entries(m.detail))
-      if (String(a.detail?.[k] ?? '') !== String(v)) return false
+      if (String(a.detail?.[k] ?? nested?.[k] ?? '') !== String(v)) return false
+  }
   if (m.text) {
     const hay = `${a.label} ${JSON.stringify(a.detail ?? {})}`.toLowerCase()
-    if (!hay.includes(m.text.toLowerCase())) return false
+    const any = Array.isArray(m.text) ? m.text : [m.text]
+    if (!any.some((t) => hay.includes(t.toLowerCase()))) return false
   }
   return true
 }

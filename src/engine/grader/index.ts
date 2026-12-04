@@ -109,6 +109,9 @@ const TRIAGE_SLA: Record<string, number> = {
   Informational: 4 * 3_600_000,
 }
 
+/** The least time an incident inherited from the previous shift gets for its pickup. */
+const INHERITED_GRACE = 15 * 60_000
+
 const TIMELINE_KINDS = new Set([
   'incident.assign',
   'incident.close',
@@ -173,6 +176,11 @@ export function grade(input: GradeInput): Grade {
 
   // order: 30
   const at = (id: string) => items.find((i) => i.id === id)?.at ?? null
+  // two actions in the same simulated millisecond (a paused clock) keep their journal order
+  const seq = (id: string) => {
+    const e = expected.find((x) => x.id === id)
+    return e ? journal.findIndex((a) => matchesAction(a, e.match)) : -1
+  }
   const orderItems: OrderResult[] = shift.order
     .filter(
       (o) => expected.some((e) => e.id === o.before) && expected.some((e) => e.id === o.after),
@@ -181,7 +189,8 @@ export function grade(input: GradeInput): Grade {
       const b = at(o.before)
       const a = at(o.after)
       const applicable = b !== null && a !== null
-      return { ...o, applicable, ok: !applicable || b < a, beforeAt: b, afterAt: a }
+      const first = applicable && (b < a || (b === a && seq(o.before) < seq(o.after)))
+      return { ...o, applicable, ok: !applicable || first, beforeAt: b, afterAt: a }
     })
   const applicable = orderItems.filter((o) => o.applicable)
   // no rule applicable: the order points follow what was done at all, so an
@@ -198,11 +207,16 @@ export function grade(input: GradeInput): Grade {
 
   // speed: 10, SLA yes or no on triage of what was still achievable this shift
   const assignAt = (n: number) =>
-    journal.find((a) => a.kind === 'incident.assign' && a.detail?.incident === n)?.at ?? null
+    journal.find(
+      (a) =>
+        (a.kind === 'incident.assign' || a.kind === 'incident.close') && a.detail?.incident === n,
+    )?.at ?? null
   const slaItems: SlaResult[] = input.incidents
     .filter((i) => !i.ownedBefore)
     .map((i) => ({ i, due: i.createdTime + (TRIAGE_SLA[i.severity] ?? TRIAGE_SLA.Low) }))
     .filter(({ due }) => due >= input.shiftStart)
+    // an inherited incident gets at least the first quarter of the shift: read the handover first
+    .map(({ i, due }) => ({ i, due: Math.max(due, input.shiftStart + INHERITED_GRACE) }))
     .map(({ i, due }) => {
       const a = assignAt(i.number)
       return {

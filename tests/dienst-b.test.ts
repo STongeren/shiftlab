@@ -143,8 +143,23 @@ describe('dienst B', () => {
     const read = expectedFor(dienstB, '1').find((e) => e.id === 'read-headers')!
     expect(read.match.text).toBeTruthy()
     expect('Mail geopend: Overdracht nachtdienst'.toLowerCase()).not.toContain(
-      read.match.text!.toLowerCase(),
+      String(read.match.text).toLowerCase(),
     )
+  })
+
+  it('the debrief names the people of this seed, no placeholders left', () => {
+    const s = session('2a')
+    const shown = JSON.stringify({
+      incidents: s.run!.shift.incidents,
+      rubric: s.run!.shift.rubric.map((r) => r.senior),
+      debrief: s.run!.shift.debrief,
+      expected: s.run!.shift.expected.map((e) => [e.label, e.why]),
+    })
+    expect(shown).not.toMatch(/\{[a-zA-Z]+\}/)
+    expect(shown).toContain(s.run!.cast.victim)
+    // the patterns themselves are untouched
+    const forms = s.run!.shift.rubric.flatMap((r) => r.elements.flatMap((e) => e.forms))
+    expect(forms.some((f) => f.startsWith('\\d{1,2}'))).toBe(true)
   })
 
   it('one phishing campaign is one incident, not one per recipient', () => {

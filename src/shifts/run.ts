@@ -82,7 +82,8 @@ export function speakerOf(roster: Roster, s: Speaker): Pick<Colleague, 'name' | 
 }
 
 export class ShiftRun {
-  readonly shift: Shift
+  /** The shift; once the cast is known its texts carry this seed's names (see prepare). */
+  shift: Shift
   readonly level: LevelId
   readonly spec: LevelSpec
   readonly shiftStart: number
@@ -117,6 +118,8 @@ export class ShiftRun {
    */
   prepare(ds: Dataset): void {
     this.cast = this.shift.cast?.(ds.world, new Rng(`${ds.seed}:cast`)) ?? {}
+    // the debrief, the timeline and the senior examples name this seed's people too
+    this.shift = fillTexts(this.shift, (t) => this.fill(t))
     for (const { inject } of this.injects) {
       if (inject.kind === 'outage') {
         ds.addOutage({
@@ -182,7 +185,10 @@ export class ShiftRun {
         (r) =>
           r.to === to &&
           r.request === request &&
-          (!r.target || r.target.replace(/\s+/g, '').toLowerCase() === t),
+          (!r.target ||
+            r.target.replace(/\s+/g, '').toLowerCase() === t ||
+            // a host may be asked for by its FQDN: jmp-01.nk.example
+            t.startsWith(`${r.target.replace(/\s+/g, '').toLowerCase()}.`)),
       ) ?? null
     )
   }
@@ -324,4 +330,20 @@ function hash(text: string): number {
   let h = 0
   for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0
   return h
+}
+
+/** Keys whose strings are patterns or code, not text for the player: left alone. */
+const NOT_TEXT = new Set(['match', 'forms', 'done', 'query', 'queries', 'id', 'kind'])
+
+/** A copy of the shift with every display text passed through fill; functions stay as they are. */
+function fillTexts<T>(value: T, fill: (t: string) => string): T {
+  if (typeof value === 'string') return fill(value) as T
+  if (Array.isArray(value)) return value.map((v) => fillTexts(v, fill)) as T
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>))
+      out[k] = NOT_TEXT.has(k) || typeof v === 'function' ? v : fillTexts(v, fill)
+    return out as T
+  }
+  return value
 }

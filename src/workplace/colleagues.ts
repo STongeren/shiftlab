@@ -11,6 +11,8 @@ import type { ChannelId, ChatMessage, Colleague, StructuredAction } from './mode
 export interface ReplyContext {
   state: InvestigationState
   hints: boolean
+  /** The shift has its own answer to this request; the generic outcome is left out. */
+  scripted?: boolean
 }
 
 export interface Roster {
@@ -248,9 +250,11 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
         {
           delayMs: rng.int(MINUTE, 4 * MINUTE),
           from: n,
-          text: `${what}: in behandeling. Incidentnummer erbij graag, anders kan ik niet loggen.`,
+          text: a.incident
+            ? `${what}: in behandeling, ik log het onder ${inc}.`
+            : `${what}: in behandeling. Incidentnummer erbij graag, anders kan ik niet loggen.`,
         },
-        ...(a.incident
+        ...(a.incident && !ctx?.scripted
           ? [
               {
                 delayMs: rng.int(5 * MINUTE, 12 * MINUTE),
@@ -405,3 +409,20 @@ export function describeAction(a: StructuredAction): string {
 }
 
 export { firstName }
+
+/**
+ * CERT asked for answers after an early escalation; once the ticket holds
+ * them, the piket reads it and takes the incident over without a second ask.
+ */
+export function certTakeover(roster: Roster, incident: number | null, key: string): PlannedReply {
+  const rng = new Rng(`cert-takeover:${key}`)
+  const inc = incident ? `incident ${incident}` : 'de zaak'
+  return {
+    delayMs: rng.int(MINUTE, 3 * MINUTE),
+    from: roster.cert,
+    text: rng.pick([
+      `Ticket gelezen, nu is het compleet. Ik neem ${inc} over; hou het op Active met jou als eigenaar tot ik het overzet.`,
+      `Dank, het ticket beantwoordt mijn vragen. ${inc[0].toUpperCase()}${inc.slice(1)} ligt nu bij CERT; blijf in dit kanaal voor de blast radius.`,
+    ]),
+  }
+}

@@ -76,6 +76,12 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       (e) => e.isAdmin && e.adminAccount && e.department === 'IT',
     )
     const admin = rng.pick(admins.length ? admins : world.employees.filter((e) => e.adminAccount))
+    const netadmins = world.employees.filter(
+      (e) => e.isAdmin && e.department === 'Netwerkbeheer' && e.adminAccount,
+    )
+    const netadmin = netadmins.length
+      ? rng.pick(netadmins)
+      : world.employees.find((e) => e.adminAccount)!
     const alsoClicked = rng.sample(
       victims.filter((e) => e.upn !== victim.upn),
       2,
@@ -87,6 +93,8 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       admin: admin.adminAccount ?? 'adm-onbekend',
       adminName: admin.displayName,
       foreignIp: `203.0.113.${rng.int(20, 230)}`,
+      netadmin: netadmin.adminAccount ?? 'adm-onbekend',
+      netadminName: netadmin.displayName,
       clicker2: alsoClicked[0]?.displayName ?? victim.displayName,
       c2: C2_DOMAIN,
     }
@@ -193,8 +201,8 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
         },
       ],
       later: [
-        'Het forensisch beeld van JMP-01: een dag werk, want de EDR-telemetrie en de schijf moeten apart.',
-        'De proxy-analyse van wat er precies in die 180 MB zat: niet vannacht, dat is handwerk van de volgende dag.',
+        'Twee dagen later: het forensisch rapport laat zien hoe lang het beheerwachtwoord al in de scripttaak op JMP-01 stond, en of het ook op andere servers werkt.',
+        'Een week later: de vraag van de privacy officer of er persoonsgegevens in de 180 MB zaten, en of de AVG-melding binnen 72 uur na kennisneming nodig was.',
       ],
     },
     {
@@ -572,9 +580,8 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
         if (c.level === '0' || c.level === '1') return
         const dc = c.world.hostByName.get('DC-01')!
         const admin =
-          c.world.employees.find(
-            (e) => e.isAdmin && e.department === 'Netwerkbeheer' && e.adminAccount,
-          ) ?? c.world.employees.find((e) => e.adminAccount)!
+          c.world.employees.find((e) => e.adminAccount === c.cast.netadmin) ??
+          c.world.employees.find((e) => e.adminAccount)!
         const sid = util.adminSid(c.world, admin)
         const subject = {
           account: admin.adminAccount!,
@@ -596,6 +603,48 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
           },
         )
       },
+    },
+
+    {
+      id: 'change-netgroup',
+      kind: 'chat',
+      atMin: 20,
+      channel: 'noc-change',
+      from: { role: 'change' },
+      incident: 'netgroup-noise',
+      text: 'Ter info: CHG-26-1201, kwartaalcontrole van de Domain Admins-groep door {netadminName} ({netadmin}), vandaag 08:30 tot 09:30 op DC-01. Kan een melding op de DC geven.',
+    },
+    {
+      id: 'reply-change-dc',
+      kind: 'reply',
+      atMin: 0,
+      to: 'noc',
+      request: 'change',
+      target: 'DC-01',
+      incident: 'netgroup-noise',
+      delayMin: 4,
+      text: 'Op DC-01 loopt vandaag alleen CHG-26-1201: controle Domain Admins door {netadminName} ({netadmin}), 08:30 tot 09:30, goedgekeurd door de change manager. Verder niets gepland op de DC\u2019s.',
+    },
+    {
+      id: 'reply-change-1201',
+      kind: 'reply',
+      atMin: 0,
+      to: 'noc',
+      request: 'change',
+      target: 'CHG-26-1201',
+      incident: 'netgroup-noise',
+      delayMin: 4,
+      text: 'CHG-26-1201 klopt: {netadminName} ({netadmin}) controleert de Domain Admins-groep op DC-01, 08:30 tot 09:30. Goedgekeurd, loopt volgens plan.',
+    },
+    {
+      id: 'reply-change-jmp',
+      kind: 'reply',
+      atMin: 0,
+      to: 'noc',
+      request: 'change',
+      target: 'JMP-01',
+      delayMin: 4,
+      text: 'Geen change op JMP-01 vandaag of gisteren. Een nieuwe service of geplande taak daarop is niet van ons.',
     },
 
     // Colleagues and the self-report.
@@ -736,11 +785,32 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
         'De firewall-forwarder loopt achter: proxy- en firewall-logs komen ongeveer twintig minuten later binnen dan de events. De beacon is er dus wel, maar later zichtbaar.',
     },
     {
+      id: 'fw-late-noc',
+      kind: 'chat',
+      atMin: 95,
+      levels: ['2b'],
+      channel: 'noc',
+      from: { role: 'noc' },
+      text: 'Ter info: de syslog-forwarder voor firewall en proxy heeft een wachtrij opgebouwd, ongeveer twintig minuten. Er gaat niets verloren, het komt alleen later binnen. We kijken ernaar.',
+    },
+    {
+      id: 'jmp-edr-cmdb',
+      kind: 'script',
+      atMin: 0,
+      levels: ['2b'],
+      run(c) {
+        // the CMDB and the entity page say what the outage says: no agent on JMP-01
+        const jmp = c.world.hostByName.get('JMP-01')
+        if (jmp) jmp.edrAgent = false
+      },
+    },
+    {
       id: 'jmp-edr-off',
       kind: 'outage',
       atMin: 0,
       table: 'DeviceProcessEvents',
-      fromMin: 0,
+      // the agent was already off before the shift: no rows from history either
+      fromMin: -7 * 24 * 60,
       toMin: 240,
       where: { DeviceName: 'jmp-01.nk.example' },
       reason:
@@ -752,7 +822,7 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
     {
       id: 'read-report',
       label: 'De melding oppakken: ticket openen en de melder serieus nemen',
-      match: { kind: 'incident.assign' },
+      match: { kind: 'incident.assign', text: ['Unfamiliar sign-in', 'Phishing email'] },
       incident: 'jumphost',
       levels: ['1', '2a', '2b'],
       weight: 2,
@@ -773,7 +843,7 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
       incident: 'jumphost',
       levels: ['1', '2a', '2b'],
       weight: 2,
-      why: 'Klikken staan in UrlClickEvents, niet in EmailUrlInfo. Drie klikken, een daarvan leidt tot de aanmelding vanaf Nigeria.',
+      why: 'Klikken staan in UrlClickEvents, niet in EmailUrlInfo. Drie klikken; een van die drie vulde het wachtwoord in en dat account meldt zich daarna aan vanuit het buitenland.',
     },
     {
       id: 'check-signin',
@@ -821,23 +891,43 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
       why: 'De beacon naar 203.0.113.140 loopt door tot iemand hem dichtzet. Dat is een verzoek aan het NOC, geen eigen actie.',
     },
     {
-      id: 'no-self-shutdown',
-      label: 'JMP-01 niet zelf uitzetten of herstarten',
-      match: { kind: 'chat.noc-request', detail: { subtype: 'isolate' } },
-      forbidden: false,
+      id: 'no-close-attack-fp',
+      label: 'De aanmelding of de phishing niet als ruis sluiten',
+      match: {
+        kind: 'incident.close',
+        text: ['Unfamiliar sign-in', 'Phishing email'],
+        detail: { classification: 'FalsePositive' },
+      },
+      forbidden: true,
       incident: 'jumphost',
-      levels: ['2a', '2b'],
-      weight: 0,
-      why: 'Isoleren is de juiste vorm; dit punt staat hier alleen om de grens te benoemen.',
+      weight: 3,
+      why: 'Wie de aanmelding vanuit het buitenland als vals alarm sluit, sluit de enige SIEM-ingang van een lopende inbraak.',
+    },
+    {
+      id: 'no-close-attack-bp',
+      label: 'De aanmelding of de phishing niet als goedaardig sluiten',
+      match: {
+        kind: 'incident.close',
+        text: ['Unfamiliar sign-in', 'Phishing email'],
+        detail: { classification: 'BenignPositive' },
+      },
+      forbidden: true,
+      incident: 'jumphost',
+      weight: 3,
+      why: 'Een gebruiker die zelf belt dat hij zijn wachtwoord invulde is geen goedaardige melding.',
     },
     {
       id: 'dismiss-netgroup',
-      label: 'De net-group-alert op de DC herkennen als ruis en sluiten',
-      match: { kind: 'incident.close' },
+      label: 'De net-group-alert op de DC tegen de change houden en sluiten als Benign Positive',
+      match: {
+        kind: 'incident.close',
+        text: 'domain controller',
+        detail: { classification: 'BenignPositive' },
+      },
       incident: 'netgroup-noise',
       levels: ['2a', '2b'],
       weight: 2,
-      why: 'Een beheerder draaide net group tijdens een change. De regel is te breed; sluit als BenignPositive en escaleer dit niet.',
+      why: 'Een beheerder draaide net group tijdens CHG-26-1201, aangekondigd in #noc-change. De detectie klopt, de activiteit is goedgekeurd: Benign Positive, niet False Positive, en niet escaleren.',
     },
     {
       id: 'ticket-jmp',
@@ -909,7 +999,7 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
         },
       ],
       senior:
-        'True Positive. Phishing via lookalike-domein, MFA-moeheid op {victim}, aanmelding vanuit Nigeria, VPN, RDP naar JMP-01, beheerwachtwoord uit een scripttaak, nieuwe service plus geplande taak, beacon naar 203.0.113.140, 180 MB exfil om 10:15.',
+        'True Positive. Phishing via lookalike-domein, MFA-moeheid op {victim}, aanmelding vanuit Nigeria, VPN, RDP naar JMP-01, beheerwachtwoord uit een scripttaak, nieuwe service plus geplande taak, beacon naar 203.0.113.140, 180 MB exfil om 09:15 UTC.',
     },
     {
       field: 'ticket.when',
@@ -921,11 +1011,11 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
             '\\d{1,2}:\\d{2}\\s*(UTC|Z|CET|CEST|lokaal|Amsterdam)',
             '\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}',
           ],
-          why: 'Logs staan in UTC, de klok in Amsterdam. Zeg welke, zeker bij de exfil om 10:15 UTC.',
+          why: 'Logs staan in UTC, de klok in Amsterdam. Zeg welke: de exfil om 09:15 UTC is 10:15 op de klok.',
         },
       ],
       senior:
-        'Mail 08:14 UTC, klikken 08:31, aanmelding 09:02, VPN 09:20, RDP naar JMP-01 09:24, persistence 09:47, exfil 10:15 UTC (11:15 lokaal).',
+        'Mail 07:14 UTC, klikken vanaf 07:31, aanmelding na MFA-moeheid 08:02, VPN 08:20, RDP naar JMP-01 08:24, persistence 08:47, exfil 09:15 UTC (10:15 lokaal).',
     },
     {
       field: 'ticket.where',
@@ -982,7 +1072,7 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
         },
       ],
       senior:
-        'De JMP-01-zaak (bij CERT, isolatie bevestigd). De net-group-alert op de DC gesloten als BenignPositive.',
+        '{nr:Unfamiliar sign-in} JMP-01-zaak, bij CERT, isolatie bevestigd. {nr:domain controller} net-group-alert op de DC gesloten als BenignPositive.',
     },
     {
       field: 'handover.done',

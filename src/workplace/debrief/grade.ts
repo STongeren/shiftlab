@@ -32,7 +32,7 @@ export function gradeFromStore(st: WorkplaceState): Grade | null {
     createdTime: i.created,
     ownedBefore: !!i.ownerUpn && i.ownerUpn !== s.player.upn,
   }))
-  return grade({
+  const g = grade({
     shift: s.run.shift,
     level: s.run.level,
     shiftStart: s.options.shiftStart,
@@ -50,6 +50,18 @@ export function gradeFromStore(st: WorkplaceState): Grade | null {
       avg: { submittedAt: st.notifications.avg.submittedAt, awareAt: st.notifications.avg.awareAt },
     },
     incidents,
+  })
+  return { ...g, fields: g.fields.map((f) => ({ ...f, senior: withNumbers(f.senior, incidents) })) }
+}
+
+/**
+ * A senior example names incidents by number, and numbers differ per seed:
+ * {nr:part of the title} becomes "incident 12289" for this run.
+ */
+export function withNumbers(text: string, incidents: { number: number; title: string }[]): string {
+  return text.replace(/\{nr:([^}]+)\}/g, (_m, part: string) => {
+    const hit = incidents.find((i) => i.title.toLowerCase().includes(part.toLowerCase()))
+    return hit ? `Incident ${hit.number}:` : 'Het incident:'
   })
 }
 

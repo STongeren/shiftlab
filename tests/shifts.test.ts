@@ -13,6 +13,8 @@ import {
   type Shift,
 } from '../src/shifts'
 import { rustigeNacht } from '../src/shifts/rustige-nacht'
+import { gradeFields } from '../src/engine/grader'
+import { withNumbers } from '../src/workplace/debrief/grade'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 
@@ -292,5 +294,71 @@ describe('alerts and outages from a shift', () => {
     expect(inc).toBeTruthy()
     expect(inc.Status).toBe('New')
     expect(inc.AlertIds).toEqual([alert.SystemAlertId])
+  })
+})
+
+describe('matching an action to what the shift expects', () => {
+  const a = (kind: string, label: string, detail: Record<string, unknown> = {}) => ({
+    kind,
+    label,
+    detail,
+  })
+  it('a whole query kept as evidence is a bookmark too', () => {
+    expect(
+      matchesAction(a('logs.bookmark.query', 'Query als bewijs'), { kind: 'logs.bookmark' }),
+    ).toBe(true)
+    // but a refused close is not a close
+    expect(
+      matchesAction(a('incident.close.refused', 'Sluiten kan alleen'), { kind: 'incident.close' }),
+    ).toBe(false)
+  })
+  it('looks inside the chat action for its fields', () => {
+    const noc = a('chat.noc-request', 'Verzoek aan NOC', {
+      channel: 'noc',
+      action: { kind: 'noc-request', subtype: 'isolate', target: 'JMP-01' },
+    })
+    expect(matchesAction(noc, { kind: 'chat.noc-request', detail: { subtype: 'isolate' } })).toBe(
+      true,
+    )
+    expect(matchesAction(noc, { kind: 'chat.noc-request', detail: { subtype: 'block-ip' } })).toBe(
+      false,
+    )
+  })
+  it('a list of texts matches any of them, including the incident title', () => {
+    const close = a('incident.close', 'Incident 12256 gesloten als BenignPositive', {
+      incident: 12256,
+      incidentTitle: 'Uncommon process on domain controller',
+      classification: 'BenignPositive',
+    })
+    expect(
+      matchesAction(close, { kind: 'incident.close', text: ['sign-in', 'domain controller'] }),
+    ).toBe(true)
+    expect(matchesAction(close, { kind: 'incident.close', text: ['sign-in', 'phishing'] })).toBe(
+      false,
+    )
+  })
+})
+
+describe('the senior examples', () => {
+  it('meet their own rubric, in every shift', () => {
+    const incidents = [
+      { number: 12289, title: 'Unfamiliar sign-in properties' },
+      { number: 12287, title: 'Uncommon process on domain controller' },
+    ]
+    for (const shift of SHIFTS) {
+      const fields = Object.fromEntries(
+        shift.rubric.map((r) => [r.field, withNumbers(r.senior, incidents)]),
+      )
+      const failed = gradeFields(shift.rubric, fields)
+        .filter((f) => !f.ok)
+        .map(
+          (f) =>
+            `${shift.meta.id} ${f.field}: ${f.elements
+              .filter((e) => !e.ok)
+              .map((e) => e.name)
+              .join(', ')}`,
+        )
+      expect(failed).toEqual([])
+    }
   })
 })

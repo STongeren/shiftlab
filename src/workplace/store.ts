@@ -6,7 +6,7 @@ import { create } from 'zustand'
 import { MINUTE, type Row } from '../engine/generator'
 import { runQuery, KqlError, type QueryResult } from '../engine/kql'
 import type { ClockState } from '../engine/clock'
-import { ambientChat, describeAction, replyPlan } from './colleagues'
+import { ambientChat, certTakeover, describeAction, replyPlan } from './colleagues'
 import {
   alertsOf,
   currentIncidents,
@@ -38,7 +38,7 @@ import {
 } from './model'
 import type { Session } from './session'
 import type { Inject, ResolvedInject } from '../shifts'
-import { deriveState, type InvestigationState } from '../engine/state'
+import { certQuestions, deriveState, type InvestigationState } from '../engine/state'
 import { startSync } from './trainer/sync'
 import { sfx } from './sfx'
 
@@ -114,6 +114,8 @@ export interface WorkplaceState {
   messages: ChatMessage[]
   activeChannel: ChannelId
   pendingChat: PendingChat[]
+  /** An escalation CERT answered with questions; the ticket save that answers them gets a takeover. */
+  certWaiting: { incident: number | null; key: string } | null
   unread: Partial<Record<ChannelId, number>>
   // customer file
   customerFocus: string | null
@@ -257,12 +259,20 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
   const pulse = (key: string) =>
     set((s) => ({ pulse: { ...s.pulse, [key]: (s.pulse[key] ?? 0) + 1 } }))
 
-  const schedule = (message: ChatMessage) => {
+  const schedule = (message: ChatMessage, scripted = false) => {
     const s = session()
+    const state = deriveState(get().journal)
     const plan = replyPlan(s.roster, message, now(), s.player.name, {
-      state: deriveState(get().journal),
+      state,
       hints: s.run?.spec.hints ?? true,
+      scripted,
     })
+    const a = message.action
+    if (message.channel === 'cert' && a?.kind === 'escalate') {
+      // remember an escalation CERT could not take over yet, for when the ticket is saved
+      const open = certQuestions(state, a.incident).some((q) => !q.answered)
+      set({ certWaiting: open ? { incident: a.incident, key: message.id } : null })
+    }
     const pending = plan.map((p, i) => ({
       due: now() + p.delayMs,
       message: {
@@ -299,6 +309,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
     messages: [],
     activeChannel: 'soc',
     pendingChat: [],
+    certWaiting: null,
     unread: {},
     customerFocus: null,
     customerOpenings: [],
@@ -356,6 +367,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         pendingInjects: (s.run?.timed ?? []).map((inject) => ({ due: inject.at, inject })),
         messages: chatter.filter((m) => m.at <= t),
         pendingChat: chatter.filter((m) => m.at > t).map((m) => ({ due: m.at, message: m })),
+        certWaiting: null,
         unread: {},
         customerFocus: null,
         customerOpenings: [],
@@ -878,34 +890,35 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           action,
         },
       )
-      schedule(msg)
-      if (action && (action.kind === 'fraud-request' || action.kind === 'noc-request') && s.run) {
-        const reply = s.run.replyFor(
-          action.kind === 'fraud-request' ? 'fraud' : 'noc',
-          action.subtype,
-          action.target,
-        )
-        if (reply) {
-          const from = action.kind === 'fraud-request' ? s.roster.fraud[0] : s.roster.noc[0]
-          const due = now() + reply.delayMin * MINUTE
-          set((st) => ({
-            pendingChat: [
-              ...st.pendingChat,
-              {
-                due,
-                message: {
-                  id: `reply-${reply.id}-${msg.id}`,
-                  at: due,
-                  channel: msg.channel,
-                  from: from.name,
-                  me: false,
-                  text: reply.text,
-                  action: null,
-                },
+      const reply =
+        action && (action.kind === 'fraud-request' || action.kind === 'noc-request') && s.run
+          ? s.run.replyFor(
+              action.kind === 'fraud-request' ? 'fraud' : 'noc',
+              action.subtype,
+              action.target,
+            )
+          : null
+      schedule(msg, !!reply)
+      if (action && reply) {
+        const from = action.kind === 'fraud-request' ? s.roster.fraud[0] : s.roster.noc[0]
+        const due = now() + reply.delayMin * MINUTE
+        set((st) => ({
+          pendingChat: [
+            ...st.pendingChat,
+            {
+              due,
+              message: {
+                id: `reply-${reply.id}-${msg.id}`,
+                at: due,
+                channel: msg.channel,
+                from: from.name,
+                me: false,
+                text: reply.text,
+                action: null,
               },
-            ],
-          }))
-        }
+            },
+          ],
+        }))
       }
       if (action?.kind === 'fraud-request' && action.target)
         get().requestCrm(
@@ -1087,6 +1100,33 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         `Ticket opgeslagen${st.ticket.incident ? ` voor incident ${st.ticket.incident}` : ''}`,
         { ...snapshot },
       )
+      const waiting = get().certWaiting
+      const s = session()
+      if (
+        waiting &&
+        certQuestions(deriveState(get().journal), waiting.incident).every((q) => q.answered)
+      ) {
+        const p = certTakeover(s.roster, waiting.incident, waiting.key)
+        const due = t + p.delayMs
+        set((cur) => ({
+          certWaiting: null,
+          pendingChat: [
+            ...cur.pendingChat,
+            {
+              due,
+              message: {
+                id: `cert-takeover-${waiting.key}`,
+                at: due,
+                channel: 'cert',
+                from: p.from.name,
+                me: false,
+                text: p.text,
+                action: null,
+              },
+            },
+          ],
+        }))
+      }
     },
     setNotifications(patch) {
       set((st) => ({ notifications: { ...st.notifications, ...patch } }))
@@ -1180,7 +1220,14 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
 
     act(kind, label, detail, tone = 'ok') {
       const t = now()
-      const a: Action = { id: `a${++actionId}`, at: t, wall: Date.now(), kind, label, detail }
+      const a: Action = {
+        id: `a${++actionId}`,
+        at: t,
+        wall: Date.now(),
+        kind,
+        label,
+        detail: withIncidentTitle(detail, get().session?.dataset ?? null, t),
+      }
       set((st) => ({
         journal: [...st.journal, a],
         feedback: { id: ++feedbackId, at: t, text: label, tone },
@@ -1271,4 +1318,22 @@ export function useSession(): Session {
 
 export function useNow(): number {
   return useWorkplace((st) => st.clock.now)
+}
+
+/**
+ * Incident numbers differ per seed, so a shift cannot name one. Every action
+ * that concerns an incident also carries the incident's title, and a shift's
+ * expected action matches on that ("the net group alert", not "12300").
+ */
+function withIncidentTitle(
+  detail: Record<string, unknown> | undefined,
+  dataset: Session['dataset'] | null,
+  t: number,
+): Record<string, unknown> | undefined {
+  if (!detail || !dataset) return detail
+  const nested = detail.action as Record<string, unknown> | undefined
+  const n = Number(detail.incident ?? nested?.incident)
+  if (!Number.isFinite(n) || n <= 0 || detail.incidentTitle) return detail
+  const inc = currentIncidents(dataset, t).find((i) => i.number === n)
+  return inc ? { ...detail, incidentTitle: inc.title } : detail
 }

@@ -53,7 +53,8 @@ export class Session {
       name: options.playerName,
       upn: `${sam || 'soc.l1'}@noordkabel.example`,
       email: `${sam || 'soc.l1'}@noordkabel.example`,
-      role: 'SOC-analist L1',
+      // levels 2a and 2b are played as an L2 investigator, the rest as L1
+      role: options.level?.startsWith('2') ? 'SOC-analist L2' : 'SOC-analist L1',
       objectId: '9d1e6a0a-0000-4b7f-9c1a-0000000000a1',
     }
     this.roster = buildRoster(this.dataset.world, options.seed)

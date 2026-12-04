@@ -23,7 +23,10 @@ describe('SimClock', () => {
   it('runs at a factor and can pause', () => {
     const c = new SimClock(T, 4)
     c.set(T + 1000)
-    expect(c.now()).toBe(T + 1000)
+    // the clock keeps running at 4x: a real millisecond between set and now is 4 simulated ones
+    const drift = c.now() - (T + 1000)
+    expect(drift).toBeGreaterThanOrEqual(0)
+    expect(drift).toBeLessThan(4 * 250)
     c.pause()
     expect(c.paused).toBe(true)
     c.resume()
