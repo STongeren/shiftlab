@@ -1179,6 +1179,92 @@ describe('on a generated dataset', () => {
   })
 })
 
+describe('watchlists', () => {
+  const ds = new Dataset({
+    seed: 'watchlist-test',
+    shiftStart: Date.UTC(2026, 11, 8, 6),
+    thinHistoryDays: 0,
+    fullHistoryHours: 1,
+  })
+  ds.ensure(ds.shiftStart + HOUR)
+  const now = ds.shiftStart + HOUR
+
+  it('generateStep reaches 1 and then stays there', () => {
+    const d = new Dataset({
+      seed: 'step',
+      shiftStart: Date.UTC(2026, 11, 8, 6),
+      thinHistoryDays: 0,
+      fullHistoryHours: 1,
+      shiftHours: 2,
+    })
+    const seen: number[] = []
+    let p = 0
+    while (p < 1 && seen.length < 100) {
+      p = d.generateStep()
+      seen.push(p)
+    }
+    expect(seen.length).toBe(3) // one history hour and two shift hours
+    expect(seen[0]).toBeCloseTo(1 / 3)
+    expect(p).toBe(1)
+    expect(d.generateStep()).toBe(1)
+  })
+
+  it('_GetWatchlist flattens the item bag into string columns, like Sentinel', () => {
+    // An analyst checks whether a logon account is a known admin.
+    const r = runQuery(`_GetWatchlist('Admins') | take 1`, { dataset: ds, now })
+    expect(r.columns.map((c) => c.name)).toEqual([
+      '_DTItemId',
+      'LastUpdatedTimeUTC',
+      'SearchKey',
+      'Account',
+      'Owner',
+      'Reason',
+    ])
+    expect(r.columns[1].type).toBe('datetime')
+    expect(r.columns[3].type).toBe('string')
+    expect(r.rows[0].SearchKey).toMatch(/^adm-/)
+    expect(r.rows[0].Account).toBe(r.rows[0].SearchKey)
+  })
+
+  it('works as a subquery in an in() filter', () => {
+    const r = runQuery(
+      `SecurityEvent | where TimeGenerated > ago(2h) | where Account in (_GetWatchlist('ServiceAccounts') | project SearchKey) | summarize dcount(Account)`,
+      { dataset: ds, now },
+    )
+    expect(r.rows.length).toBe(1)
+  })
+
+  it('the raw table has one row per item with the item as dynamic', () => {
+    const r = runQuery(
+      `Watchlist | summarize n = count() by WatchlistAlias | sort by WatchlistAlias asc`,
+      {
+        dataset: ds,
+        now,
+      },
+    )
+    expect(r.rows.map((x) => x.WatchlistAlias)).toEqual([
+      'Admins',
+      'Scanners',
+      'ServiceAccounts',
+      'VIP',
+    ])
+    const one = runQuery(
+      `Watchlist | where WatchlistAlias == "Scanners" | project Tool = tostring(WatchlistItem.Tool)`,
+      {
+        dataset: ds,
+        now,
+      },
+    )
+    expect(one.rows[0].Tool).toBe('Nessus')
+  })
+
+  it('an unknown alias is a semantic error that names the known ones', () => {
+    expect(() => runQuery(`_GetWatchlist('Nope')`, { dataset: ds, now })).toThrow(
+      /Known aliases: Admins/,
+    )
+  })
+})
+
 describe('performance', () => {
   const N = 50_000
   const big: KRow[] = []

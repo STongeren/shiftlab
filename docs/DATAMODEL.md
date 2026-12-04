@@ -15,11 +15,13 @@ datetime, string, int, long, real, bool, dynamic (JSON), timespan. `ResultType` 
 ## Standaardtabellen (v1)
 
 ### SecurityEvent
+
 Windows Security-log via de agent. Kolommen: TimeGenerated, Computer, EventID (int), EventSourceName, Channel, Level, Activity, Account, AccountType, LogonType (int), LogonTypeName, IpAddress, IpPort, WorkstationName, SubjectUserName, SubjectDomainName, SubjectLogonId, TargetUserName, TargetDomainName, TargetLogonId, TargetUserSid, AuthenticationPackageName, LogonProcessName, Status, SubStatus, FailureReason, Process, ProcessName, ProcessId, NewProcessName, NewProcessId, CommandLine, ParentProcessName, ServiceName, ServiceFileName, ServiceType, ServiceStartType, ServiceAccount, TaskName, TaskContent, PrivilegeList, EventData, SourceComputerId.
 
 Events in v1: 4624, 4625, 4634, 4648, 4672, 4688, 4697, 4698, 4720, 4728, 4732, 4768, 4769, 4776, 1102. LogonType: 2 interactief, 3 netwerk, 4 batch, 5 service, 7 unlock, 9 NewCredentials, 10 RemoteInteractive, 11 CachedInteractive. Status/SubStatus bij 4625: 0xC000006D met 0xC000006A (fout wachtwoord), 0xC0000064 (onbekend account), 0xC0000234 (account vergrendeld), 0xC0000072 (uitgeschakeld), 0xC000006F (buiten toegestane tijd).
 
 ### Event
+
 Windows System- en Application-log en Sysmon. Kolommen: TimeGenerated, Computer, Source, EventLog, EventID (int), EventLevel, EventLevelName, RenderedDescription, ParameterXml, EventData, UserName, EventCategory.
 
 7045 (nieuwe service) staat hier, met Source "Service Control Manager" en EventLog "System". Sysmon staat hier met Source "Microsoft-Windows-Sysmon" en EventLog "Microsoft-Windows-Sysmon/Operational": 1 process create, 3 network connect, 7 image loaded, 10 process access, 11 file create, 13 registry set, 22 DNS query. PowerShell 4104 met EventLog "Microsoft-Windows-PowerShell/Operational".
@@ -27,47 +29,59 @@ Windows System- en Application-log en Sysmon. Kolommen: TimeGenerated, Computer,
 Functie `SysmonEvent()` geeft Event met Source Sysmon terug met de EventData al uitgeparsed naar kolommen (Image, CommandLine, ParentImage, User, DestinationIp, DestinationPort, TargetFilename, QueryName, TargetImage, GrantedAccess). Dit vervangt in v1 de `parse`-operator.
 
 ### SigninLogs
+
 Entra ID interactieve aanmeldingen. Kolommen: TimeGenerated, Id, CorrelationId, UserPrincipalName, UserDisplayName, UserId, AppDisplayName, AppId, ResourceDisplayName, IPAddress, Location, LocationDetails (dynamic: city, state, countryOrRegion, geoCoordinates), ResultType (string), ResultDescription, ResultSignature, Status (dynamic: errorCode, failureReason, additionalDetails), DeviceDetail (dynamic: deviceId, displayName, operatingSystem, browser, isCompliant, isManaged, trustType), MfaDetail (dynamic: authMethod, authDetail), AuthenticationDetails (dynamic array: authenticationStepDateTime, authenticationMethod, authenticationMethodDetail, succeeded, authenticationStepResultDetail, authenticationStepRequirement), AuthenticationRequirement, ConditionalAccessStatus, ConditionalAccessPolicies (dynamic), RiskLevelDuringSignIn, RiskLevelAggregated, RiskState, RiskDetail, RiskEventTypes_V2 (dynamic), ClientAppUsed, UserAgent, IsInteractive (bool), NetworkLocationDetails (dynamic).
 
 ResultType in v1: "0" succes, "50126" fout wachtwoord, "50053" vergrendeld, "50057" uitgeschakeld, "50074" MFA vereist, "50076" MFA vereist door beleid, "500121" MFA mislukt of niet beantwoord, "53003" geblokkeerd door Conditional Access, "50158" extra verificatie nodig.
 
 ### EmailEvents
+
 Mailgateway (Defender for Office 365). Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, SenderMailFromAddress, SenderFromAddress, SenderDisplayName, SenderMailFromDomain, SenderFromDomain, SenderIPv4, RecipientEmailAddress, RecipientObjectId, Subject, EmailDirection, DeliveryAction, DeliveryLocation, ThreatTypes, ThreatNames, DetectionMethods, ConfidenceLevel, EmailAction, EmailActionPolicy, Connectors, AuthenticationDetails (dynamic: SPF, DKIM, DMARC, CompAuth), AttachmentCount, UrlCount, OrgLevelAction, OrgLevelPolicy, UserLevelAction, UserLevelPolicy, ReportId.
 
 SPF wordt beoordeeld op SenderMailFromDomain (envelope), DMARC op alignment van SenderFromDomain (header) met SPF of DKIM. DeliveryAction: Delivered, Junked, Blocked, Replaced.
 
 ### EmailUrlInfo
+
 URL's in een mail (geen klikken). Kolommen: TimeGenerated, Timestamp, NetworkMessageId, Url, UrlDomain, UrlLocation, ReportId.
 
 ### UrlClickEvents
+
 Klikken op links (Safe Links). Kolommen: TimeGenerated, Timestamp, Url, ActionType (ClickAllowed, ClickBlocked, ClickBlockedByTenantPolicy, UrlScanInProgress, UrlErrorPage), AccountUpn, Workload (Email, Teams, Office), NetworkMessageId, ThreatTypes, DetectionMethods, IPAddress, IsClickedThrough (bool), UrlChain (dynamic), ReportId.
 
 ### DnsEvents
+
 DNS-serverlog (klassieke DNS Analytics-vorm). Kolommen: TimeGenerated, Computer, ClientIP, Name, QueryType, IPAddresses, Result, SubType, EventId, MaliciousIP, IndicatorThreatType, Severity, ThreatDescription, Confidence.
 
 Opmerking: nieuwere omgevingen gebruiken ook DNSQueryLogs of de ASIM-functie `_Im_Dns`. Komt in v2 als functie.
 
 ### CommonSecurityLog
+
 CEF van firewall, proxy en VPN-gateway. Kolommen: TimeGenerated, DeviceVendor, DeviceProduct, DeviceVersion, DeviceEventClassID, Activity, LogSeverity, DeviceAction, ApplicationProtocol, Protocol, SourceIP, SourcePort, SourceUserName, SourceHostName, DestinationIP, DestinationPort, DestinationHostName, DestinationUserName, RequestURL, RequestMethod, RequestClientApplication, RequestContext, SentBytes (long), ReceivedBytes (long), DeviceInboundInterface, DeviceOutboundInterface, DeviceCustomString1 tot 6 met DeviceCustomString1Label tot 6Label, DeviceCustomNumber1 tot 3 met labels, EventCount, FlexString1 met label, SimplifiedDeviceAction, AdditionalExtensions, Message, Computer, DeviceName, DeviceAddress, ReceiptTime, StartTime, EndTime.
 
 Een vendor in v1: Palo Alto Networks PAN-OS, in het eigen CEF-formaat van de firewall. Daarin staat het logsubtype in DeviceEventClassID (end, deny, drop, url, globalprotect) en het logtype in Activity (TRAFFIC, THREAT, GLOBALPROTECT). Vaste labels: cs1 Rule, cs2 URLCategory, cs3 VirtualLocation, cs4 FromZone, cs5 ToZone, cs6 LogSetting, cn1 SessionID, cn2 PacketsTotal (RepeatCount bij url), cn3 SessionDuration, flexString1 Flags. Velden die CEF niet kent (PanOSEventIDValue, PanOSPrivateIPv4, PanOSSessionEndReason) staan als `sleutel=waarde;` in AdditionalExtensions, zoals Sentinel dat doet. URL-filtering levert aparte url-rijen met RequestURL; de VPN-gateway levert globalprotect-rijen met gateway-auth en gateway-connected in AdditionalExtensions.
 
 ### Syslog
+
 Linux. Kolommen: TimeGenerated, Computer, HostIP, HostName, Facility, SeverityLevel, ProcessName, ProcessID, SyslogMessage, EventTime, SourceSystem.
 
 ### DeviceProcessEvents
+
 EDR (Defender for Endpoint). Kolommen: TimeGenerated, Timestamp, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA1, SHA256, MD5, ProcessId, ProcessCommandLine, ProcessIntegrityLevel, ProcessTokenElevation, ProcessCreationTime, AccountDomain, AccountName, AccountSid, AccountUpn, AccountObjectId, LogonId, InitiatingProcessAccountDomain, InitiatingProcessAccountName, InitiatingProcessAccountSid, InitiatingProcessAccountUpn, InitiatingProcessLogonId, InitiatingProcessIntegrityLevel, InitiatingProcessTokenElevation, InitiatingProcessSHA1, InitiatingProcessSHA256, InitiatingProcessMD5, InitiatingProcessFileName, InitiatingProcessFileSize, InitiatingProcessId, InitiatingProcessCommandLine, InitiatingProcessCreationTime, InitiatingProcessFolderPath, InitiatingProcessParentId, InitiatingProcessParentFileName, InitiatingProcessParentCreationTime, InitiatingProcessSignerType, InitiatingProcessSignatureStatus, ReportId, AdditionalFields (dynamic).
 
 ### DeviceNetworkEvents
+
 EDR netwerk. Kolommen: TimeGenerated, Timestamp, DeviceId, DeviceName, ActionType (ConnectionSuccess, ConnectionFailed, ConnectionRequest, InboundConnectionAccepted, ListeningConnectionCreated, ConnectionFound), RemoteIP, RemotePort, RemoteUrl, LocalIP, LocalPort, Protocol, LocalIPType, RemoteIPType, InitiatingProcessSHA1, InitiatingProcessSHA256, InitiatingProcessMD5, InitiatingProcessFileName, InitiatingProcessFileSize, InitiatingProcessId, InitiatingProcessCommandLine, InitiatingProcessCreationTime, InitiatingProcessFolderPath, InitiatingProcessParentFileName, InitiatingProcessParentId, InitiatingProcessParentCreationTime, InitiatingProcessAccountDomain, InitiatingProcessAccountName, InitiatingProcessAccountSid, InitiatingProcessAccountUpn, InitiatingProcessAccountObjectId, InitiatingProcessIntegrityLevel, InitiatingProcessTokenElevation, ReportId, AdditionalFields.
 
 ### DeviceLogonEvents
+
 EDR aanmeldingen. Kolommen: TimeGenerated, Timestamp, DeviceId, DeviceName, ActionType (LogonSuccess, LogonFailed, LogonAttempted), LogonType (Interactive, RemoteInteractive, Network, Batch, Service, Unlock, CachedInteractive, NewCredentials), AccountDomain, AccountName, AccountSid, Protocol, FailureReason, IsLocalAdmin (bool), LogonId, RemoteDeviceName, RemoteIP, RemoteIPType, RemotePort, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessId, ReportId, AdditionalFields.
 
 ### SecurityAlert
+
 Alerts uit analytics-regels en uit producten (Identity Protection, EDR, mail). Kolommen: TimeGenerated, AlertName, AlertSeverity, AlertType, CompromisedEntity, Description, DisplayName, Entities (string met JSON, zoals in Sentinel; openen met todynamic()), ExtendedProperties (string met JSON), ProductName, ProviderName, RemediationSteps, StartTime, EndTime, ProcessingEndTime, Status, SystemAlertId, Tactics, Techniques, VendorName, VendorOriginalId, IsIncident (bool), ConfidenceLevel, ConfidenceScore.
 
 ### SecurityIncident
+
 De wachtrij. Kolommen: TimeGenerated, IncidentName, IncidentNumber (int), Title, Description, Severity, Status, Classification, ClassificationReason, ClassificationComment, Owner (dynamic), Labels (dynamic), FirstActivityTime, LastActivityTime, CreatedTime, LastModifiedTime, ClosedTime, AlertIds (dynamic), BookmarkIds (dynamic), Comments (dynamic), RelatedAnalyticRuleIds (dynamic), AdditionalData (dynamic: alertsCount, bookmarksCount, commentsCount, alertProductNames, tactics, techniques), ProviderName, ProviderIncidentId, ModifiedBy, Tasks (dynamic).
 
 Classification: Undetermined, TruePositive, BenignPositive, FalsePositive. ClassificationReason: SuspiciousActivity, SuspiciousButExpected, IncorrectAlertLogic, InaccurateData.
@@ -77,21 +91,29 @@ Classification: Undetermined, TruePositive, BenignPositive, FalsePositive. Class
 Deze vier tabellen zijn bedacht. Ze worden pas definitief als een telco de eigen veldnamen aanlevert; die veldnamen komen nooit in deze repository. Kolomnamen volgen de moderne DCR-vorm (geen `_s`-achtervoegsels).
 
 ### CrmAudit_CL
+
 Handelingen van agents in het klantsysteem. Kolommen: TimeGenerated, AgentId, AgentRole, Channel (store, phone, portal, dealer), StoreId, CustomerId, Msisdn, Action (sim_swap, esim_profile, port_out, address_change, email_change, password_reset, view), VerificationMethod (id_document, security_questions, otp_sms, voice, none), Override (bool), OverrideReason, CaseId, SourceIp.
 
 Een SIM-swap is hier een rij met Action sim_swap of esim_profile. Legitieme basisfrequentie: 2 tot 10 per agent per dag, met legitieme overrides (klant is toestel kwijt, geen OTP mogelijk).
 
 ### SimChange_CL
+
 Bevestiging uit provisioning (HSS/UDM). Zit in het echt bijna nooit in de SIEM; in de simulatie komt deze tabel alleen op aanvraag bij de fraudedesk beschikbaar, met vertraging. Kolommen: TimeGenerated, Msisdn, Imsi, OldIccid, NewIccid, ChangeType (physical, esim, port_out), Channel, AgentId, ProvisioningStatus, ProvisioningTime.
 
 ### PortalLogin_CL
+
 Klantportaal. Kolommen: TimeGenerated, CustomerId, Msisdn, Result, Ip, DeviceFingerprint, NewDevice (bool), MfaMethod.
 
 ### ServiceDesk_CL
+
 Servicedesk-tickets en gespreksnotities. Kolommen: TimeGenerated, TicketId, Channel, CallerMsisdn, Summary, AgentId, Outcome, Transcript.
 
 Geen CDR-tabel: toegang tot verkeersgegevens is gereguleerd en loopt buiten de SOC-werkplek om.
 
 ## Niet in v1
 
-AADNonInteractiveUserSignInLogs, ThreatIntelligenceIndicator, Watchlist via `_GetWatchlist()`, ASIM-functies, `parse`-operator. Zie ONTWERP.md "Open keuzes".
+AADNonInteractiveUserSignInLogs, ThreatIntelligenceIndicator, ASIM-functies. Zie ONTWERP.md "Open keuzes".
+
+## Watchlist
+
+Sentinel bewaart watchlists in de tabel `Watchlist`: een rij per item met WatchlistAlias, WatchlistName, SearchKey, WatchlistItem (dynamic, het item zelf), _DTItemId, LastUpdatedTimeUTC, CreatedBy, UpdatedBy. De functie `_GetWatchlist('Admins')` geeft de items plat terug: _DTItemId, LastUpdatedTimeUTC, SearchKey en daarna elk veld van het item als string, zoals in het portaal. Vier lijsten: Admins (Account, Owner, Reason), ServiceAccounts (Account, Owner, AllowedHosts, Reason), Scanners (IpAddress, Owner, Tool, Reason), VIP (Upn, Role, Reason). De rijen staan aan het begin van het bereik van de dataset, zodat elke tijdkiezer ze ziet.

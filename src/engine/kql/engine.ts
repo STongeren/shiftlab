@@ -220,6 +220,48 @@ export class Engine {
         }
         return rel(columns, rows)
       }
+      case 'watchlist': {
+        const all = this.loadTable('Watchlist', s.pos)
+        const items = all.rows.filter((r) => r.WatchlistAlias === s.alias)
+        if (items.length === 0)
+          throw semantic(
+            `Watchlist '${s.alias}' does not exist. Known aliases: ${[...new Set(all.rows.map((r) => String(r.WatchlistAlias)))].join(', ')}`,
+            s.pos.line,
+            s.pos.column,
+            'SEM0100',
+          )
+        const fields: string[] = []
+        for (const r of items) {
+          const item = r.WatchlistItem
+          if (item && typeof item === 'object' && !Array.isArray(item))
+            for (const k of Object.keys(item)) if (!fields.includes(k)) fields.push(k)
+        }
+        const columns: Column[] = [
+          { name: '_DTItemId', type: 'string' },
+          { name: 'LastUpdatedTimeUTC', type: 'datetime' },
+          { name: 'SearchKey', type: 'string' },
+          ...fields.map((f) => ({ name: f, type: 'string' as KType })),
+        ]
+        const out: KRow[] = items.map((r) => {
+          const row: KRow = {
+            _DTItemId: r._DTItemId,
+            LastUpdatedTimeUTC: r.LastUpdatedTimeUTC,
+            SearchKey: r.SearchKey,
+          }
+          const item = (r.WatchlistItem ?? {}) as Record<string, unknown>
+          for (const f of fields) {
+            const v = item[f]
+            row[f] =
+              v === null || v === undefined
+                ? ''
+                : typeof v === 'object'
+                  ? JSON.stringify(v)
+                  : String(v)
+          }
+          return row
+        })
+        return rel(columns, out)
+      }
       case 'range': {
         const from = evalConstant(s.from, this.ctx, 'range')
         const to = evalConstant(s.to, this.ctx, 'range')

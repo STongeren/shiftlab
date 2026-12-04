@@ -447,7 +447,20 @@ export const ServiceDesk_CL = schema('ServiceDesk_CL', {
   Transcript: s,
 })
 
+// Sentinel watchlists: one row per item, the item itself as a bag. Read with _GetWatchlist('Admins').
+export const Watchlist = schema('Watchlist', {
+  WatchlistAlias: s,
+  WatchlistName: s,
+  SearchKey: s,
+  WatchlistItem: d,
+  _DTItemId: s,
+  LastUpdatedTimeUTC: t,
+  CreatedBy: s,
+  UpdatedBy: s,
+})
+
 export const ALL_SCHEMAS: TableSchema[] = [
+  Watchlist,
   SecurityEvent,
   Event,
   SigninLogs,

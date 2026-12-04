@@ -93,6 +93,7 @@ export type Source =
   | { kind: 'print'; columns: NamedExpr[]; pos: Pos }
   | { kind: 'datatable'; columns: { name: string; type: string }[]; values: Expr[]; pos: Pos }
   | { kind: 'range'; name: string; from: Expr; to: Expr; step: Expr; pos: Pos }
+  | { kind: 'watchlist'; alias: string; pos: Pos }
 
 export interface TabularExpr {
   source: Source

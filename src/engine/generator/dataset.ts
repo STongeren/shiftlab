@@ -106,6 +106,68 @@ export class Dataset {
     this.lastBucket = this.rangeEnd / HOUR - 1
     this.nextBucket = this.firstBucket
     this.incidentCounter = 10000 + new Rng(`${opts.seed}:incidents`).int(0, 4000)
+    this.seedWatchlists()
+  }
+
+  /** The four watchlists as Sentinel stores them: one row per item, created long before the shift. */
+  private seedWatchlists(): void {
+    const rng = new Rng(`${this.seed}:watchlists`)
+    const created = this.rangeStart - 30 * 24 * HOUR
+    const names: Record<string, string> = {
+      Admins: 'Privileged accounts',
+      ServiceAccounts: 'Service accounts',
+      Scanners: 'Vulnerability scanners',
+      VIP: 'VIP users',
+    }
+    for (const [alias, items] of Object.entries(this.world.watchlists)) {
+      for (const key of items) {
+        const item: Record<string, Value> =
+          alias === 'Admins'
+            ? {
+                Account: key,
+                Owner: this.world.employees.find((e) => e.adminAccount === key)?.upn ?? '',
+                Reason: 'Tier-1 admin',
+              }
+            : alias === 'ServiceAccounts'
+              ? {
+                  Account: key,
+                  Owner: 'Platform team',
+                  AllowedHosts: 'servers',
+                  Reason: 'Service account',
+                }
+              : alias === 'Scanners'
+                ? {
+                    IpAddress: key,
+                    Owner: 'Vulnerability management',
+                    Tool: 'Nessus',
+                    Reason: 'Authorised scanner',
+                  }
+                : { Upn: key, Role: this.world.employeeByUpn.get(key)?.role ?? '', Reason: 'Board' }
+        this.injectRaw('Watchlist', {
+          // Sentinel keeps watchlist rows for as long as the workspace lives; here they sit at the start of the range.
+          TimeGenerated: this.rangeStart,
+          _IngestionTime: this.rangeStart,
+          WatchlistAlias: alias,
+          WatchlistName: names[alias] ?? alias,
+          SearchKey: key,
+          WatchlistItem: item,
+          _DTItemId: rng.uuid(),
+          LastUpdatedTimeUTC: created,
+          CreatedBy: 'soc-platform@noordkabel.example',
+          UpdatedBy: 'soc-platform@noordkabel.example',
+        })
+      }
+    }
+  }
+
+  /** Generate one more hour bucket. Returns the share done, 1 when everything exists. Lets a UI show progress. */
+  generateStep(): number {
+    this.applyDecoys()
+    if (this.nextBucket <= this.lastBucket) {
+      this.generateBucket(this.nextBucket)
+      this.nextBucket++
+    }
+    return (this.nextBucket - this.firstBucket) / (this.lastBucket - this.firstBucket + 1)
   }
 
   table(name: string): Table {

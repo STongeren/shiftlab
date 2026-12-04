@@ -16,14 +16,14 @@ const result = runQuery(text, { dataset, now, timeRange, maxRows })
 
 Het resultaat:
 
-| Veld | Inhoud |
-| --- | --- |
-| `columns` | naam en type per kolom, in de volgorde van de query |
-| `rows` | rijen als platte objecten; elke kolom aanwezig, strings nooit null |
-| `truncated`, `totalRows` | afgekapt of niet, en hoeveel rijen er waren |
-| `render` | de `render`-regel als die er was (`{ chart: 'piechart' }`) |
-| `stats` | milliseconden, gelezen rijen, gelezen tabellen |
-| `warnings` | tekstmeldingen zoals de afkapping |
+| Veld                     | Inhoud                                                             |
+| ------------------------ | ------------------------------------------------------------------ |
+| `columns`                | naam en type per kolom, in de volgorde van de query                |
+| `rows`                   | rijen als platte objecten; elke kolom aanwezig, strings nooit null |
+| `truncated`, `totalRows` | afgekapt of niet, en hoeveel rijen er waren                        |
+| `render`                 | de `render`-regel als die er was (`{ chart: 'piechart' }`)         |
+| `stats`                  | milliseconden, gelezen rijen, gelezen tabellen                     |
+| `warnings`               | tekstmeldingen zoals de afkapping                                  |
 
 Fouten komen als `KqlError` met `kind` (syntax, semantic, runtime), `code` (SYN0002, SEM0100, SEM0025, ...), `line` en `column`. De tekst is die van Sentinel waar wij hem kennen; nooit een stack trace.
 
@@ -33,7 +33,7 @@ Voor tests zonder generator is er `memoryTables()` plus `execute()`.
 
 ## Wat werkt
 
-Operators: `where` (ook `filter`), `project`, `project-away`, `project-keep`, `project-rename`, `project-reorder`, `extend`, `summarize ... by` met `bin()`, `sort by` en `order by` (standaard aflopend), `take` en `limit`, `top N by`, `distinct`, `count`, `join kind=innerunique|inner|leftouter|rightouter|fullouter|leftanti|rightanti|leftsemi|rightsemi on`, `union` (ook met `withsource=` en jokertekens zoals `Device*`), `let` (scalar en tabular), `serialize`, `mv-expand` (met `to typeof()` en `limit`), `parse` (simple, regex, relaxed), `search`, `getschema`, `render`, `print`, `datatable`, `range`.
+Operators: `where` (ook `filter`), `project`, `project-away`, `project-keep`, `project-rename`, `project-reorder`, `extend`, `summarize ... by` met `bin()`, `sort by` en `order by` (standaard aflopend), `take` en `limit`, `top N by`, `distinct`, `count`, `join kind=innerunique|inner|leftouter|rightouter|fullouter|leftanti|rightanti|leftsemi|rightsemi on`, `union` (ook met `withsource=` en jokertekens zoals `Device*`), `let` (scalar en tabular), `serialize`, `mv-expand` (met `to typeof()` en `limit`), `parse` (simple, regex, relaxed), `search`, `getschema`, `render`, `print`, `datatable`, `range`, `_GetWatchlist('Alias')` als bron (ook in een `in ()`-subquery).
 
 Aggregaties: `count`, `countif`, `dcount`, `dcountif`, `count_distinct`, `sum`, `sumif`, `avg`, `avgif`, `min`, `minif`, `max`, `maxif`, `arg_max`, `arg_min`, `make_set`, `make_set_if`, `make_list`, `make_list_if`, `make_list_with_nulls`, `make_bag`, `take_any`, `any`, `percentile`, `percentiles`, `stdev`, `variance`. Een uitdrukking over aggregaties mag ook: `Jitter = max(Gap) - min(Gap)`.
 

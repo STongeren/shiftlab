@@ -173,7 +173,7 @@ class Parser {
   private looksTabular(): boolean {
     const t = this.peek()
     if (t.kind === 'ident') {
-      if (['union', 'print', 'datatable', 'range'].includes(t.text)) return true
+      if (['union', 'print', 'datatable', 'range', '_GetWatchlist'].includes(t.text)) return true
       if (this.isTabularName(t.text)) {
         const n = this.peek(1)
         return (
@@ -189,7 +189,8 @@ class Parser {
       const n = this.peek(1)
       return (
         n.kind === 'ident' &&
-        (this.isTabularName(n.text) || ['union', 'print', 'datatable', 'range'].includes(n.text))
+        (this.isTabularName(n.text) ||
+          ['union', 'print', 'datatable', 'range', '_GetWatchlist'].includes(n.text))
       )
     }
     return false
@@ -252,6 +253,13 @@ class Parser {
       this.expectKeyword('step')
       const step = this.parseExpr()
       return { kind: 'range', name: name.value as string, from, to, step, pos: this.pos(t) }
+    }
+    if (t.text === '_GetWatchlist') {
+      this.next()
+      this.expect('op', '(', "'('")
+      const alias = this.expect('string', undefined, "a watchlist alias such as 'Admins'")
+      this.expect('op', ')', "')'")
+      return { kind: 'watchlist', alias: alias.value as string, pos: this.pos(t) }
     }
     if (t.text in UNSUPPORTED_OPERATORS || t.text === 'search' || t.text === 'find') {
       if (t.text === 'search') {
