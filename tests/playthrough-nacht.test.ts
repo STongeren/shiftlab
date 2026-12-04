@@ -3,7 +3,7 @@
 // are really in the data.
 import { describe, expect, it, afterEach } from 'vitest'
 import { MINUTE } from '../src/engine/generator'
-import { LEVELS } from '../src/shifts'
+import { LEVELS, rubricFor, type LevelId } from '../src/shifts'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
@@ -14,17 +14,17 @@ const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, 
 // Tuesday 8 December 2026, 23:00 Amsterdam = 22:00 UTC
 const START = Date.UTC(2026, 11, 8, 22, 0)
 
-function session(seed = 'nacht-01'): Session {
+function session(seed = 'nacht-01', level: LevelId = '1'): Session {
   const s = new Session(
     {
       seed,
       shiftStart: START,
       shiftHours: 3,
-      factor: LEVELS['1'].factor,
+      factor: LEVELS[level].factor,
       playerName: 'Sam',
       density: 0.5,
       shift: 'rustige-nacht',
-      level: '1',
+      level,
     },
     SMALL,
   )
@@ -56,8 +56,27 @@ function play(s: Session) {
       st().runLogs()
       return st().logs.result
     },
+    incident(title: string) {
+      return currentIncidents(s.dataset, st().clock.now).find((i) => i.title.includes(title))
+    },
+    ask(channel: 'noc' | 'fraudedesk', subtype: string, target: string, incident: number | null) {
+      st().setChannel(channel)
+      st().sendChat('', {
+        kind: channel === 'noc' ? 'noc-request' : 'fraud-request',
+        incident,
+        subtype,
+        target,
+        text: '',
+      })
+    },
+    chat(channel: string) {
+      return st().messages.filter((m) => m.channel === channel && !m.me)
+    },
   }
 }
+
+/** A Dutch mobile number the way a person types it: 06 and eight digits. */
+const typed = (msisdn: string) => `06${msisdn.slice(4)}`
 
 afterEach(() => st().end())
 
@@ -172,7 +191,7 @@ describe('rustige nacht, level 1, played through', () => {
       expect(senior['ticket.who']).toContain(sam)
       expect(senior['handover.done']).toContain(String(admin.number))
       expect(
-        gradeFields(s.run!.shift.rubric, senior)
+        gradeFields(rubricFor(s.run!.shift, s.run!.level), senior)
           .filter((f) => !f.ok)
           .map((f) => f.field),
       ).toEqual([])
@@ -193,5 +212,205 @@ describe('rustige nacht, level 1, played through', () => {
       expect.arrayContaining(['no-handover', 'customer-opened']),
     )
     expect(g.total).toBeLessThan(30)
+  })
+})
+
+describe('rustige nacht, level 2: the caller is the way in', () => {
+  function careful(level: '2a' | '2b', seed: string) {
+    const s = session(seed, level)
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(1)
+    st().setChannel('soc')
+    st().sendChat('Nachtdienst zit, ik neem de wachtrij over.', null)
+    st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
+    p.triage()
+
+    // 23:25 the alert, then the call: the same account (on 2b the sign-in logs come late)
+    p.at(25)
+    p.triage()
+    if (level === '2b') p.at(40)
+    const idp = p.incident('Unfamiliar sign-in')
+    expect(idp, 'identity protection incident').toBeTruthy()
+    p.triage()
+    const signins = p.query(`SigninLogs | where UserPrincipalName == "${c.victim}"`)!.rows
+    const home = signins.filter((r) => String(r.ResultType) === '50126')
+    const attacker = signins.filter(
+      (r) => r.IPAddress === c.attackerIp && String(r.ResultType) === '0',
+    )
+    expect(home.length).toBeGreaterThanOrEqual(5)
+    expect(attacker.some((r) => r.AppDisplayName === 'Noordkabel VPN')).toBe(true)
+    st().bookmarkRow(attacker.at(-1)!, 'SigninLogs', 'VPN-aanmelding vanaf een vreemd adres')
+
+    // how did someone else get the password: the reset, and the line behind the SMS code
+    const reset = p.query(
+      `ServiceDesk_CL | where CallerMsisdn == "${c.victimMsisdn}" | project TimeGenerated, TicketId, Summary, Transcript`,
+    )!.rows
+    expect(reset.some((r) => String(r.Summary).includes('sms-code'))).toBe(true)
+    const sims = p.query(`SimChange_CL | where Msisdn == "${c.victimMsisdn}"`)!.rows
+    if (level === '2a') expect(sims.map((r) => r.ChangeType)).toContain('SimSwap')
+    else expect(sims).toEqual([]) // the feed is down on 2b
+    p.ask('fraudedesk', 'sim', typed(c.victimMsisdn), idp!.number)
+    p.at(level === '2b' ? 48 : 33)
+    expect(p.chat('fraudedesk').some((m) => m.text.includes('SimSwap vanmiddag 16:22'))).toBe(true)
+
+    st().setChannel('cert')
+    st().sendChat('', {
+      kind: 'escalate',
+      incident: idp!.number,
+      subtype: '',
+      target: '',
+      text: `Accountovername ${c.victim}: zakelijke lijn omgezet, reset met sms-code, VPN vanaf ${c.attackerIp}.`,
+    })
+    p.ask('noc', 'block-ip', c.attackerIp, idp!.number)
+    p.ask('fraudedesk', 'block', c.victimMsisdn, idp!.number)
+
+    // 00:10 the hourly rules: pick up what they raised
+    p.at(70)
+    p.triage()
+    // 00:40 the fraud desk sees the backoffice swaps; the CRM shows the rest
+    p.at(100)
+    p.triage()
+    expect(p.chat('fraudedesk').some((m) => m.text.includes(c.victimSam))).toBe(true)
+    const crm = p.query(`CrmAudit_CL | where AgentId == "${c.victimSam}"`)!.rows
+    expect(crm.length).toBeGreaterThanOrEqual(23)
+    const swaps = crm.filter((r) => r.Action === 'SimSwap')
+    expect(swaps.map((r) => r.Msisdn).sort()).toEqual([c.cust1, c.cust2].sort())
+    expect(swaps.every((r) => r.Override === true && r.VerificationMethod === 'None')).toBe(true)
+    st().bookmarkQuery('CRM-handelingen van het overgenomen account')
+    p.ask('fraudedesk', 'block', c.cust1, idp!.number)
+    p.ask('fraudedesk', 'block', c.cust2, idp!.number)
+    p.at(110)
+    expect(p.chat('noc').some((m) => m.text.includes(`${c.attackerIp} geblokkeerd`))).toBe(true)
+    expect(p.chat('fraudedesk').filter((m) => m.text.includes('teruggedraaid')).length).toBe(2)
+
+    // 01:10 the night admin: the change or ticket is in ServiceDesk_CL
+    p.at(130)
+    p.triage()
+    const admins = p.open().filter((i) => i.title.startsWith('Privileged account'))
+    expect(admins.length, 'night admin incident').toBeGreaterThan(0)
+    for (const a of admins)
+      st().closeIncident(
+        a.number,
+        'BenignPositive',
+        'SuspiciousButExpected',
+        'ticket in ServiceDesk_CL',
+      )
+
+    p.at(150)
+    st().setTicket({
+      incident: idp!.number,
+      who: `${c.victim}, zakelijke lijn ${c.victimMsisdn}, aanvaller ${c.attackerIp}`,
+      what: 'True positive: accountovername via SIM-wissel en reset met sms-code. Twee klantnummers omgezet.',
+      when: 'SIM-wissel 15:22 UTC, VPN 22:19 UTC, klantwissels 23:08 en 23:23 UTC',
+      where: 'SigninLogs, ServiceDesk_CL, CrmAudit_CL, CommonSecurityLog',
+      impact: 'Ruim twintig klantdossiers ingezien, twee klanten zonder eigen simkaart.',
+      nextStep: 'IP geblokkeerd via NOC, nummers bevroren via de fraudedesk, CERT neemt over.',
+    })
+    st().saveTicket()
+    p.at(170)
+    p.triage()
+    st().setHandover({
+      open: `Incident ${idp!.number} bij CERT.`,
+      done: 'Geescaleerd naar CERT, IP geblokkeerd, nummers bevroren, bewijs met bookmarks.',
+      pending: 'Wissel op de zakelijke lijn wacht op de winkel; CERT en de privacy officer.',
+      first: 'Bel met de fraudedesk de twee klanten.',
+    })
+    st().submitHandover()
+    // every message names real people and numbers, no placeholders
+    expect(
+      st()
+        .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
+        .map((m) => m.text),
+    ).toEqual([])
+    return { s, g: gradeFromStore(st())! }
+  }
+
+  for (const [level, seed] of [
+    ['2a', 'nacht-01'],
+    ['2a', 'nacht-07'],
+    ['2b', 'nacht-02'],
+  ] as const) {
+    it(`a careful analyst follows the trail and scores full marks (${level}, ${seed})`, () => {
+      const { s, g } = careful(level, seed)
+      expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
+      expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
+      expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
+      expect(g.total).toBe(100)
+      // the debrief speaks about this level, with this seed's people
+      expect(s.run!.shift.debrief.firstQuarter).toContain('hetzelfde account')
+      const senior = Object.fromEntries(g.fields.map((f) => [f.field, f.senior]))
+      expect(JSON.stringify(senior)).not.toMatch(/\{[a-z]+:|\{[a-zA-Z]+\}/)
+      expect(senior['ticket.who']).toContain(s.run!.cast.victimMsisdn)
+      expect(
+        gradeFields(rubricFor(s.run!.shift, s.run!.level), senior)
+          .filter((f) => !f.ok)
+          .map((f) => f.field),
+      ).toEqual([])
+    })
+  }
+
+  it('on 2b the sign-in logs come late, the VPN gateway does not', () => {
+    const s = session('nacht-02', '2b')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(24)
+    const vpnSignin = p.query(
+      `SigninLogs | where UserPrincipalName == "${c.victim}" and IPAddress == "${c.attackerIp}" and AppDisplayName == "Noordkabel VPN"`,
+    )!.rows
+    expect(vpnSignin).toEqual([])
+    const gateway = p.query(
+      `CommonSecurityLog | where AdditionalExtensions has "${c.attackerIp}"`,
+    )!.rows
+    expect(gateway.length).toBeGreaterThan(0)
+    p.at(45)
+    expect(
+      p.query(
+        `SigninLogs | where UserPrincipalName == "${c.victim}" and IPAddress == "${c.attackerIp}" and AppDisplayName == "Noordkabel VPN"`,
+      )!.rows.length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('a hasty analyst who resets the caller and closes the alert is graded down', () => {
+    const s = session('nacht-01', '2a')
+    const p = play(s)
+    p.at(25)
+    const idp = p.incident('Unfamiliar sign-in')!
+    st().assignToMe(idp.number)
+    st().closeIncident(
+      idp.number,
+      'BenignPositive',
+      'SuspiciousButExpected',
+      'NL-adres, MFA gelukt',
+    )
+    p.at(170)
+    st().setHandover({
+      open: 'Niets.',
+      done: 'VPN-beller doorgezet naar de servicedesk voor een reset.',
+      pending: 'Niets.',
+      first: 'Niets.',
+    })
+    st().submitHandover()
+    const g = gradeFromStore(st())!
+    const byId = Object.fromEntries(g.correctness.items.map((i) => [i.id, i]))
+    expect(byId['no-close-takeover-bp'].ok).toBe(false)
+    expect(g.consequences.map((c) => c.id).sort()).toEqual(
+      ['lines-open', 'session-runs', 'swaps-unseen'].sort(),
+    )
+    expect(g.total).toBeLessThan(40)
+  })
+
+  it('level 1 is untouched: no takeover, the caller is back in after the reset', () => {
+    const s = session('nacht-01', '1')
+    expect(s.run!.shift.incidents).toEqual([])
+    const p = play(s)
+    p.at(60)
+    const c = s.run!.cast
+    expect(p.query(`CrmAudit_CL | where AgentId == "${c.victimSam}"`)!.rows).toEqual([])
+    expect(
+      p.query(`SigninLogs | where UserPrincipalName == "${c.vpnCaller}" and ResultType == "0"`)!
+        .rows.length,
+    ).toBeGreaterThan(0)
   })
 })

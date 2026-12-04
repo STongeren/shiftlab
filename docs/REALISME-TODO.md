@@ -102,3 +102,19 @@ De nachtdienst opnieuw gespeeld, en daarna dienst B op niveau 0 en alle vensters
 - **Tijden in de incidentlijst en het detail hadden geen tijdzone.** De kolommen en velden heten nu "First activity (UTC)" enzovoort.
 - **De beschrijving van niveau 0 klopte niet voor dienst B.** Daar zit wel een incident in. Nu staat er wat het niveau is: een rondleiding op een langzamere klok.
 - **Het startscherm vroeg elke keer opnieuw je naam.** De naam blijft nu bewaard in deze browser.
+
+### De nacht op niveau 2a en 2b
+
+De nachtdienst had alleen niveau 0 en 1, met de belofte in de debrief: "De nacht dat het niet zo is, is dit de ingang." Die nacht is er nu, op 2a en 2b.
+
+- **De VPN-beller is de ingang.** Die middag kreeg iemand bij het callcenter met beveiligingsvragen een nieuwe simkaart voor de zakelijke lijn van de beller. Daarna liet die persoon de IT-servicedesk het wachtwoord resetten, met een sms-code naar die lijn. 's Nachts zit de aanvaller op de VPN, zoekt ruim twintig klanten op in de CRM en zet twee klantnummers om, met override en zonder verificatie. De echte medewerker merkt alleen dat de VPN het wachtwoord niet meer neemt, en dat de zakelijke telefoon "geen service" geeft.
+- **Het spoor staat in de tabellen waar het in het echt staat**: SimChange_CL en CrmAudit_CL voor de wissels, ServiceDesk_CL voor de reset, SigninLogs en CommonSecurityLog voor de aanmeldingen. De fraudedesk en het NOC antwoorden op verzoeken met de feiten van deze seed.
+- **Het tweede incident is de beheerdersaanmelding** van de wachtdienst: legitiem, met een change of storingsticket. Sluiten als Benign Positive.
+- **Frictie op 2b:** SimChange_CL is leeg omdat de koppeling met het provisioningsysteem stil ligt, en SigninLogs komt een kwartier te laat binnen. De fraudedesk kijkt direct in het provisioningsysteem en de VPN-gateway loopt op tijd.
+- **Een wachtwoordreset is hier het verkeerde antwoord**: de sms-code gaat naar de aanvaller, en een reset verbreekt de lopende VPN-sessie niet. Goed is: het adres laten blokkeren via het NOC, de nummers laten bevriezen via de fraudedesk, en escaleren naar CERT.
+- **De AVG-melding** is de twijfel in de debrief, geen eis: die beslist de privacy officer binnen 72 uur na kennisneming. Het meldingencijfer gebruikt nu de eigen uitleg van de dienst, in plaats van een vaste zin die bij een dienst met een incident niet klopte.
+- **De overdracht noemde incidenten van een vorige nacht als gewoon "New"**, zonder een woord over hoe lang ze er al liggen. Nu zegt de vertrekkende analist het erbij: "ligt er al sinds 05:00; niemand is eraan toegekomen", of het aantal dagen.
+- **Het transcript van de beller zei "haar" en "zij"**, terwijl de beller per seed wisselt. Nu neutraal.
+- **De query van een eigen alertregel hield `{victim}` letterlijk.** Die wordt nu ingevuld, ook in dienst B.
+- **De desk herkende een nummer alleen in precies de vorm uit de data** (+316...). Nu werkt 06, +316 en 00316, met of zonder spaties.
+- Een onbekend kanaal liet de hele werkplek leeg achter. Nu toont het chatvenster dan een kanaal zonder mensen.

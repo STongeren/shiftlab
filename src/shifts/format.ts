@@ -376,6 +376,8 @@ export interface Incident {
   timeline: AttackStep[]
   /** What only comes days later in reality. */
   later: string[]
+  /** Only on these levels; absent means every level that switches incidents on. */
+  levels?: LevelId[]
 }
 
 export interface Decoy {
@@ -403,6 +405,8 @@ export interface ExpectedAction {
   id: string
   label: string
   match: ActionMatch
+  /** Other actions that count just as well, for instance asking the desk instead of querying. */
+  also?: ActionMatch[]
   /** When true the action must not happen; doing it costs the weight. */
   forbidden?: boolean
   /** Only on these levels. */
@@ -448,6 +452,8 @@ export interface Consequence {
   when: { missed?: string[]; happened?: ActionMatch }
   /** What follows, in the world. Not a moral. */
   text: string
+  /** Only on these levels. */
+  levels?: LevelId[]
 }
 
 export interface Debrief {
@@ -488,6 +494,16 @@ export interface Shift {
   rubric: FieldRubric[]
   debrief: Debrief
   tour?: { steps: TourStep[]; queries: TourQuery[] }
+  /**
+   * What a level changes in the texts around the shift: the briefing before
+   * it, and the debrief texts that are about the night as a whole.
+   */
+  byLevel?: Partial<
+    Record<
+      LevelId,
+      { briefing?: string; debrief?: Partial<Pick<Debrief, 'firstQuarter' | 'doubt' | 'slow'>> }
+    >
+  >
   /** Which notifications the shift calls for. Absent: none, and a notification counts against. */
   notifications?: { required: NotificationKind[]; why: string }
   /**
@@ -499,9 +515,28 @@ export interface Shift {
 
 // ---------------------------------------------------------------- helpers
 
-/** Incident ids switched on for a level: the first `incidents` of the shift. */
+/** Incident ids switched on for a level: the first `incidents` of those the level may have. */
 export function incidentsFor(shift: Shift, level: LevelId): string[] {
-  return shift.incidents.slice(0, LEVELS[level].incidents).map((i) => i.id)
+  return shift.incidents
+    .filter((i) => !i.levels || i.levels.includes(level))
+    .slice(0, LEVELS[level].incidents)
+    .map((i) => i.id)
+}
+
+/** The briefing a player reads before this level. */
+export function briefingFor(shift: Shift, level: LevelId): string {
+  return shift.byLevel?.[level]?.briefing ?? shift.meta.briefing
+}
+
+/** The shift as a level sees it: its own debrief texts where it has them. */
+export function forLevel(shift: Shift, level: LevelId): Shift {
+  const own = shift.byLevel?.[level]
+  if (!own?.debrief) return shift
+  return { ...shift, debrief: { ...shift.debrief, ...own.debrief } }
+}
+
+export function consequencesFor(shift: Shift, level: LevelId): Consequence[] {
+  return shift.debrief.consequences.filter((c) => !c.levels || c.levels.includes(level))
 }
 
 /** Injects that apply on a level, in time order. */
@@ -593,8 +628,14 @@ export function validateShift(shift: Shift): string[] {
   for (const c of shift.debrief.consequences)
     for (const id of c.when.missed ?? [])
       if (!expIds.has(id)) out.push(`gevolg ${c.id} noemt onbekende handeling ${id}`)
-  if (shift.debrief.consequences.length < 3 || shift.debrief.consequences.length > 4)
-    out.push('debrief: drie of vier voorgeschreven gevolgen')
+  for (const l of m.levels) {
+    const n = consequencesFor(shift, l).length
+    if (n < 3 || n > 4) out.push(`debrief, niveau ${l}: drie of vier voorgeschreven gevolgen`)
+  }
+  for (const inc of shift.incidents)
+    for (const l of inc.levels ?? [])
+      if (!m.levels.includes(l))
+        out.push(`incident ${inc.id} noemt niveau ${l}, dat de dienst niet heeft`)
   if (shift.tour) {
     for (const q of shift.tour.queries)
       if (!q.query.trim()) out.push(`rondleiding: lege query voor ${q.table}`)
@@ -633,4 +674,12 @@ export function tourProgress(
   journal: { kind: string; label: string; detail?: Record<string, unknown> }[],
 ): boolean[] {
   return steps.map((s) => journal.some((a) => matchesAction(a, s.done)))
+}
+
+/** Does a journal entry satisfy an expected action, through its match or one of the alternatives? */
+export function matchesExpected(
+  a: { kind: string; label: string; detail?: Record<string, unknown> },
+  e: Pick<ExpectedAction, 'match' | 'also'>,
+): boolean {
+  return matchesAction(a, e.match) || (e.also ?? []).some((m) => matchesAction(a, m))
 }

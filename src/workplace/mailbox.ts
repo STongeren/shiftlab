@@ -6,6 +6,20 @@ import { Rng, type World, MINUTE, HOUR, iso } from '../engine/generator'
 import type { Mail, MailKind } from './model'
 import { shiftPart, type Roster } from './colleagues'
 import type { IncidentView } from './incidents'
+import { localClock } from '../engine/clock'
+
+/**
+ * What the outgoing analyst says about an incident older than their own shift:
+ * nobody picked it up, and an honest handover says so instead of listing it as new.
+ */
+export function backlog(created: number, shiftStart: number): string {
+  const hours = (shiftStart - created) / HOUR
+  if (hours < 8) return ''
+  if (hours < 24)
+    return `, ligt er al sinds ${localClock(created, false)}; niemand is eraan toegekomen`
+  const days = Math.floor(hours / 24)
+  return `, ligt er al ${days} ${days === 1 ? 'dag' : 'dagen'}; niemand is eraan toegekomen`
+}
 
 const SOC = 'soc@noordkabel.example'
 
@@ -147,7 +161,7 @@ export function seedMailbox(
     .slice(0, 6)
     .map(
       (i) =>
-        `- ${i.number} ${i.title} (${i.severity}, ${i.status}${i.owner ? `, ${i.owner}` : ''})`,
+        `- ${i.number} ${i.title} (${i.severity}, ${i.status}${i.owner ? `, ${i.owner}` : ''})${backlog(i.created, shiftStart)}`,
     )
     .join('\n')
   const date = iso(shiftStart).slice(0, 10)

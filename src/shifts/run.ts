@@ -17,6 +17,8 @@ import type { ChatMessage, Colleague, Mail, Player } from '../workplace/model'
 import {
   LEVELS,
   WEEKDAY_INDEX,
+  forLevel,
+  incidentsFor,
   injectsFor,
   type AlertInject,
   type ChatInject,
@@ -92,7 +94,12 @@ export class ShiftRun {
   cast: Record<string, string> = {}
 
   constructor(shift: Shift, level: LevelId, shiftStart: number) {
-    this.shift = shift
+    // the run only knows the incidents and debrief texts of its own level
+    const on = new Set(incidentsFor(shift, level))
+    this.shift = {
+      ...forLevel(shift, level),
+      incidents: shift.incidents.filter((i) => on.has(i.id)),
+    }
     this.level = level
     this.spec = LEVELS[level]
     this.shiftStart = shiftStart
@@ -179,17 +186,16 @@ export class ShiftRun {
 
   /** The answer a shift prescribes for a request, if any. */
   replyFor(to: 'fraud' | 'noc', request: string, target: string): ReplyInject | null {
-    const t = target.replace(/\s+/g, '').toLowerCase()
+    const t = sameTarget(target)
     const hit =
-      this.replies.find(
-        (r) =>
-          r.to === to &&
-          r.request === request &&
-          (!r.target ||
-            r.target.replace(/\s+/g, '').toLowerCase() === t ||
-            // a host may be asked for by its FQDN: jmp-01.nk.example
-            t.startsWith(`${r.target.replace(/\s+/g, '').toLowerCase()}.`)),
-      ) ?? null
+      this.replies.find((r) => {
+        if (r.to !== to || r.request !== request) return false
+        if (!r.target) return true
+        // the target may name this seed's cast: {victimMsisdn}
+        const want = sameTarget(this.fill(r.target))
+        // a host may be asked for by its FQDN: jmp-01.nk.example
+        return want === t || t.startsWith(`${want}.`)
+      }) ?? null
     // the answer names this seed's people, like every other text of the shift
     return hit ? { ...hit, text: this.fill(hit.text) } : null
   }
@@ -298,6 +304,9 @@ ${this.fill(f.body)}`
           })())
         : {
             ...inject.rule,
+            // the rule's own query names this seed's account, like the alert does
+            query: this.fill(inject.rule.query),
+            description: this.fill(inject.rule.description),
             ruleGuid:
               `0000${inject.rule.id.toLowerCase().replace(/[^a-z0-9]/g, '')}`
                 .slice(-8)
@@ -347,4 +356,15 @@ function fillTexts<T>(value: T, fill: (t: string) => string): T {
     return out as T
   }
   return value
+}
+
+/**
+ * A request target as the desk would read it: no spaces or dashes, lower case,
+ * and a Dutch phone number in one form whether it was typed as 06, +316 or 00316.
+ */
+export function sameTarget(target: string): string {
+  const t = target.replace(/[\s-]+/g, '').toLowerCase()
+  if (!/^(\+|00)?\d{9,13}$/.test(t)) return t
+  const digits = t.replace(/^\+/, '').replace(/^00/, '')
+  return digits.startsWith('0') ? `31${digits.slice(1)}` : digits
 }

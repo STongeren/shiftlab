@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest'
-import { HOUR, MINUTE } from '../src/engine/generator'
+import { HOUR, MINUTE, Rng, buildWorld } from '../src/engine/generator'
 import { runQuery } from '../src/engine/kql'
 import {
   LEVELS,
@@ -8,6 +8,7 @@ import {
   defaultStart,
   injectsFor,
   matchesAction,
+  rubricFor,
   tourProgress,
   validateShift,
   type Shift,
@@ -16,6 +17,7 @@ import { rustigeNacht } from '../src/shifts/rustige-nacht'
 import { gradeFields } from '../src/engine/grader'
 import { withRunFacts } from '../src/workplace/debrief/grade'
 import { focusedOpen, parseEntities } from '../src/workplace/incidents'
+import { backlog } from '../src/workplace/mailbox'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 
@@ -354,19 +356,26 @@ describe('the senior examples', () => {
       { number: 10802, title: 'Excessive NXDOMAIN from single host' },
     ]
     for (const shift of SHIFTS) {
-      const fields = Object.fromEntries(
-        shift.rubric.map((r) => [r.field, withRunFacts(r.senior, incidents)]),
-      )
-      const failed = gradeFields(shift.rubric, fields)
-        .filter((f) => !f.ok)
-        .map(
-          (f) =>
-            `${shift.meta.id} ${f.field}: ${f.elements
-              .filter((e) => !e.ok)
-              .map((e) => e.name)
-              .join(', ')}`,
+      // the seniors name this seed's cast, the way a run fills them in
+      const world = buildWorld(`${shift.meta.seeds.prefix}-01`, { employees: 120, customers: 300 })
+      const cast = shift.cast?.(world, new Rng('cast')) ?? {}
+      const fill = (t: string) => t.replace(/\{([a-zA-Z0-9]+)\}/g, (m, k: string) => cast[k] ?? m)
+      for (const level of shift.meta.levels) {
+        const rubric = rubricFor(shift, level)
+        const fields = Object.fromEntries(
+          rubric.map((r) => [r.field, withRunFacts(fill(r.senior), incidents)]),
         )
-      expect(failed).toEqual([])
+        const failed = gradeFields(rubric, fields)
+          .filter((f) => !f.ok)
+          .map(
+            (f) =>
+              `${shift.meta.id} ${level} ${f.field}: ${f.elements
+                .filter((e) => !e.ok)
+                .map((e) => e.name)
+                .join(', ')}`,
+          )
+        expect(failed).toEqual([])
+      }
     }
   })
 })
@@ -403,5 +412,19 @@ describe('forms start on the incident on screen', () => {
     expect(focusedOpen(null, list)).toBe('')
     expect(focusedOpen(8, list)).toBe('')
     expect(focusedOpen(99, list)).toBe('')
+  })
+})
+
+describe('the handover names incidents nobody picked up', () => {
+  const start = Date.UTC(2026, 11, 8, 22, 0) // 23:00 Amsterdam
+  it('says nothing about an incident from the previous shift', () => {
+    expect(backlog(start - 3 * HOUR, start)).toBe('')
+  })
+  it('names the time for one from earlier today, the days for older ones', () => {
+    expect(backlog(Date.UTC(2026, 11, 8, 4, 0), start)).toBe(
+      ', ligt er al sinds 05:00; niemand is eraan toegekomen',
+    )
+    expect(backlog(start - 30 * HOUR, start)).toContain('1 dag;')
+    expect(backlog(start - 4.5 * 24 * HOUR, start)).toContain('4 dagen;')
   })
 })

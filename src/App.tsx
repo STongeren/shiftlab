@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { VERSION } from './engine/version'
 import { Rng } from './engine/generator'
 import { localFields } from './engine/clock'
-import { LEVELS, SHIFTS, defaultStart, seedsOf, type LevelId } from './shifts'
+import { LEVELS, SHIFTS, briefingFor, defaultStart, seedsOf, type LevelId } from './shifts'
 import { Session, type SessionOptions } from './workplace/session'
 import { useWorkplace } from './workplace/store'
 import { Workplace } from './workplace/Workplace'
@@ -166,7 +166,7 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
           <div>
             <b>{spec.name}.</b> {spec.description}
           </div>
-          <div className="brief-text">{shift.meta.briefing}</div>
+          <div className="brief-text">{briefingFor(shift, level)}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <button

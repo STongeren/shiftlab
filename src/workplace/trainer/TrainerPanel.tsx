@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { localClock } from '../../engine/clock'
 import { certQuestions, l2Hints } from '../../engine/state'
 import { CHANNELS, type ChannelId } from '../model'
-import { expectedFor, matchesAction, tourProgress, type Inject } from '../../shifts'
+import { expectedFor, matchesExpected, tourProgress, type Inject } from '../../shifts'
 import { useInvestigation, useSession, useWorkplace } from '../store'
 import { gradeFromStore } from '../debrief/grade'
 import { clearDossier, loadDossier } from '../debrief/grade'
@@ -43,7 +43,7 @@ export function TrainerPanel() {
   const expected = useMemo(() => (run ? expectedFor(run.shift, run.level) : []), [run])
   const done = (id: string) => {
     const e = expected.find((x) => x.id === id)!
-    const hit = st.journal.some((a) => matchesAction(a, e.match))
+    const hit = st.journal.some((a) => matchesExpected(a, e))
     return e.forbidden ? !hit : hit
   }
   const tourDone = run ? tourProgress(run.tourSteps, st.journal) : []

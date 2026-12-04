@@ -4,9 +4,11 @@
 // and the senior example sits next to the player's text.
 import type { JournalEntry, InvestigationState } from '../state'
 import {
-  LEVELS,
+  consequencesFor,
   expectedFor,
+  incidentsFor,
   matchesAction,
+  matchesExpected,
   rubricFor,
   type AttackStep,
   type Consequence,
@@ -136,7 +138,7 @@ const TIMELINE_KINDS = new Set([
 ])
 
 function firstMatch(journal: JournalEntry[], e: ExpectedAction): JournalEntry | undefined {
-  return journal.find((a) => matchesAction(a, e.match))
+  return journal.find((a) => matchesExpected(a, e))
 }
 
 export function gradeFields(rubric: FieldRubric[], fields: Record<string, string>): FieldResult[] {
@@ -160,7 +162,6 @@ export function gradeFields(rubric: FieldRubric[], fields: Record<string, string
 
 export function grade(input: GradeInput): Grade {
   const { shift, level, journal, state } = input
-  const spec = LEVELS[level]
 
   // correctness: 50
   const expected = expectedFor(shift, level)
@@ -179,7 +180,7 @@ export function grade(input: GradeInput): Grade {
   // two actions in the same simulated millisecond (a paused clock) keep their journal order
   const seq = (id: string) => {
     const e = expected.find((x) => x.id === id)
-    return e ? journal.findIndex((a) => matchesAction(a, e.match)) : -1
+    return e ? journal.findIndex((a) => matchesExpected(a, e)) : -1
   }
   const orderItems: OrderResult[] = shift.order
     .filter(
@@ -247,9 +248,15 @@ export function grade(input: GradeInput): Grade {
       (x) => x !== null,
     ).length
     notif = sent ? 0 : 10
+    // a shift that explains why nothing is to be reported says so in its own words
+    const why = shift.notifications?.why
     notifNote = sent
-      ? 'Er is een melding ingediend terwijl deze dienst geen meldplichtig incident had. Een melding zonder incident kost het meldpunt en de RDI tijd en zet Noordkabel op een lijst.'
-      : 'Geen meldplichtig incident, geen melding. Dat is juist.'
+      ? why
+        ? `Er is een melding ingediend die deze dienst niet vraagt. ${why}`
+        : 'Er is een melding ingediend terwijl deze dienst geen meldplichtig incident had. Een melding zonder incident kost het meldpunt en de RDI tijd en zet Noordkabel op een lijst.'
+      : why
+        ? `Geen melding ingediend. Dat is juist: ${why[0].toLowerCase()}${why.slice(1)}`
+        : 'Geen meldplichtig incident, geen melding. Dat is juist.'
   } else {
     let ok = 0
     const notes: string[] = []
@@ -280,13 +287,13 @@ export function grade(input: GradeInput): Grade {
 
   // consequences
   const missed = new Set(items.filter((i) => !i.forbidden && !i.ok).map((i) => i.id))
-  const consequences = shift.debrief.consequences.filter((c) => {
+  const consequences = consequencesFor(shift, level).filter((c) => {
     if (c.when.missed && c.when.missed.some((id) => missed.has(id))) return true
     if (c.when.happened && journal.some((a) => matchesAction(a, c.when.happened!))) return true
     return false
   })
 
-  const on = new Set(shift.incidents.slice(0, spec.incidents).map((i) => i.id))
+  const on = new Set(incidentsFor(shift, level))
   const attack = shift.incidents
     .filter((i) => on.has(i.id))
     .flatMap((i) => i.timeline)

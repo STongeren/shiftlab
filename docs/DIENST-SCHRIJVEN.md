@@ -55,7 +55,11 @@ Niveaus zitten op de dienst, niet op de persoon. Dezelfde dienst speelt op elk n
 
 "Incidenten aan" telt vanaf het begin van `incidents`: op niveau 1 speelt het eerste incident, op 2a de eerste twee. Een dienst met nul incidenten is op elk niveau een rustige dienst. Frictie zijn de injects van soort `outage` en `timing`; die worden op niveaus zonder frictie weggelaten, wat je ook in `levels` zet.
 
-Een inject, verwachte handeling of rubriekveld kan met `levels: ['1']` tot bepaalde niveaus beperkt worden, en met `incident: 'id'` aan een incident gekoppeld worden: dan doet het alleen mee als dat incident aan staat.
+Een inject, verwachte handeling, rubriekveld of gevolg kan met `levels: ['1']` tot bepaalde niveaus beperkt worden, en met `incident: 'id'` aan een incident gekoppeld worden: dan doet het alleen mee als dat incident aan staat.
+
+Ook een incident kan `levels` hebben. Dan telt het alleen mee op die niveaus, en het tellen begint bij de incidenten die over blijven. Zo is "Rustige nacht" op niveau 0 en 1 een nacht zonder incident en op 2a en 2b een nacht met twee: de incidenten staan op `levels: ['2a', '2b']`.
+
+Teksten die over de dienst als geheel gaan, kunnen per niveau anders zijn in `byLevel`: een eigen briefing, en een eigen `firstQuarter`, `doubt` en `slow` voor de debrief. Wat er niet staat, komt uit `meta` en `debrief`. Een briefing die zegt "er is vannacht geen incident" klopt op niveau 1 en liegt op 2a; zet dan op 2a een eigen briefing.
 
 ## 3. Injects
 
@@ -146,6 +150,8 @@ Hoe de matcher kijkt:
 - `detail` vergelijkt velden in de details, en bij chatverzoeken ook in de actie zelf: `{ kind: 'chat.noc-request', detail: { subtype: 'isolate' } }`.
 - `text` zoekt in het label en de details, hoofdletterongevoelig. Een lijst betekent: een van deze. Handelingen op een incident dragen de titel van dat incident mee (`incidentTitle`), dus `{ kind: 'incident.close', text: 'domain controller', detail: { classification: 'BenignPositive' } }` raakt alleen het sluiten van dat incident, ook al verschilt het nummer per seed.
 
+Kan een handeling op twee goede manieren, dan zet je de tweede in `also`: `{ match: { kind: 'logs.run', text: 'SimChange_CL' }, also: [{ kind: 'chat.fraud-request', detail: { subtype: 'sim' } }] }`. Zelf in de tabel kijken of het de fraudedesk vragen telt dan allebei. Ontbreekt de bron op een frictieniveau, maak dan een aparte handeling voor dat niveau zonder de query: een lege tabel nakijken is daar geen werk.
+
 `why` is wat de speler leest als de handeling gemist is. Geen rood kruis zonder uitleg. Met `forbidden: true` beschrijf je wat niet mag (een klantdossier openen zonder incident); doen kost dan het gewicht.
 
 Volgorde-eisen staan apart in `order`: dit voor dat, met de reden. Bewijs vastleggen voordat je een account laat blokkeren. Escaleren met de zeven CERT-vragen beantwoord. Bij een insider: fraudedesk als eigenaar, beperkte kring, bewijsborging, geen eigen blokkade zonder instructie.
@@ -154,7 +160,7 @@ Volgorde-eisen staan apart in `order`: dit voor dat, met de reden. Bewijs vastle
 
 Meldplicht per dienst staat in `notifications: { required: ['cbwEarly', 'cbw72', 'avg'], why }`. Zonder dat veld verwacht de nakijker geen melding, en kost een ingediende melding de tien meldingspunten: een melding zonder incident is ook fout.
 
-De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler, en moet zelf aan de rubriek voldoen (een test controleert dat). Incidentnummers verschillen per seed: schrijf `{nr:deel van de titel}` en de debrief maakt er "Incident 12289:" van. Op dezelfde manier geeft `{account:deel van de titel}` het eerste account uit dat incident (zonder domein) en `{first:deel van de titel}` de eerste activiteit als "02:14 UTC (03:14 lokaal)". Cast-velden zoals `{victim}` worden overal ingevuld, ook in de tekst van een `reply`.
+De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler, en moet zelf aan de rubriek voldoen (een test controleert dat). Incidentnummers verschillen per seed: schrijf `{nr:deel van de titel}` en de debrief maakt er "Incident 12289:" van. Op dezelfde manier geeft `{account:deel van de titel}` het eerste account uit dat incident (zonder domein) en `{first:deel van de titel}` de eerste activiteit als "02:14 UTC (03:14 lokaal)". Cast-velden zoals `{victim}` worden overal ingevuld, ook in de tekst en het doel (`target`) van een `reply` en in de query van een eigen alertregel. Een telefoonnummer als doel herkent de desk in elke vorm: 06, +316 of 00316, met of zonder spaties.
 
 ```ts
 { field: 'ticket.when', label: 'Wanneer',
@@ -167,7 +173,7 @@ De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende st
 ## 7. Debrief
 
 - `firstQuarter`: wat er in het eerste kwartier toe deed, in woorden.
-- `consequences`: drie of vier voorgeschreven gevolgen. Elk gevolg heeft een voorwaarde (gemiste handelingen, of iets dat juist gebeurde) en een tekst die zegt wat er dan in de wereld volgt. Geen moraal: niet "dat was fout", wel "de ochtendploeg begint zonder beeld en belt om 07:20 de piket".
+- `consequences`: drie of vier voorgeschreven gevolgen per niveau (een gevolg met `levels` telt alleen op die niveaus). Elk gevolg heeft een voorwaarde (gemiste handelingen, of iets dat juist gebeurde) en een tekst die zegt wat er dan in de wereld volgt. Geen moraal: niet "dat was fout", wel "de ochtendploeg begint zonder beeld en belt om 07:20 de piket".
 - `doubt`: waar de expert zelf twijfelde. Dit is de plek waar de speler leert dat het vak geen antwoordenlijst is.
 - `slow`: wat in het echt langer duurt dan in de dienst.
 

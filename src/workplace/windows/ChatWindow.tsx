@@ -66,7 +66,7 @@ export function ChatWindow() {
     () => currentIncidents(session.dataset, now).filter((i) => i.status !== 'Closed'),
     [session, now, version],
   )
-  const people = session.roster.byChannel[channel]
+  const people = session.roster.byChannel[channel] ?? []
   const actions = ACTIONS.filter((a) => a.channels.includes(channel))
   const current = ACTIONS.find((a) => a.kind === mode)
 
