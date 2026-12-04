@@ -155,6 +155,13 @@ export function duration(ms: number): string {
   const m = Math.floor(s / 60)
   s -= m * 60
   const pad = (n: number) => String(n).padStart(2, '0')
-  const out = h > 0 ? `${h}h ${pad(m)}m` : m > 0 ? `${m}m ${pad(s)}s` : `${s}s`
+  const out =
+    h >= 48
+      ? `${Math.floor(h / 24)}d ${pad(h % 24)}h`
+      : h > 0
+        ? `${h}h ${pad(m)}m`
+        : m > 0
+          ? `${m}m ${pad(s)}s`
+          : `${s}s`
   return neg ? `-${out}` : out
 }

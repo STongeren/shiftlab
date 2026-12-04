@@ -10,7 +10,7 @@ In het Nederlands: een offline oefenwerkplek voor SOC-analisten, gebouwd rond di
 
 ## Status
 
-Work in progress. The data generator is in place: a seeded fictional telco, eighteen Sentinel-shaped tables, decoys with truth labels, analytics rules that produce alerts and incidents grouped the way Sentinel groups them. The KQL engine runs on top of it: the operators, aggregations and functions an L1 or L2 uses, with Kusto's type rules and Sentinel's error messages, bound to the simulation clock and ingestion delay. No UI yet. See docs/ARCHITECTUUR.md, docs/DATAMODEL.md, docs/TIJD.md, docs/KQL.md and docs/REALISME-TODO.md.
+Work in progress. The data generator is in place: a seeded fictional telco, eighteen Sentinel-shaped tables, decoys with truth labels, analytics rules that produce alerts and incidents grouped the way Sentinel groups them. The KQL engine runs on top of it: the operators, aggregations and functions an L1 or L2 uses, with Kusto's type rules and Sentinel's error messages, bound to the simulation clock and ingestion delay. The workplace is in place: a start screen with seed, shift start, duration and clock speed; a loading screen while the history is generated; and twelve windows in one Sentinel-dark shell: incident queue and detail (assign, severity, comments, close with classification), Logs with the KQL editor and bookmarks, entity pages, watchlists, mail with full headers, chat with colleagues and structured actions (escalate, ask for help, request the fraud desk or NOC), the ticket, the customer file with its audit trail, the knowledge base with playbooks and the Cbw cheat sheet, the notification forms, the handover and the clock with SLA timers. Every action goes to the journal. No shifts, grader or debrief yet; the queue is ruis only. Screenshots in docs/screens. See docs/ARCHITECTUUR.md, docs/DATAMODEL.md, docs/TIJD.md, docs/KQL.md and docs/REALISME-TODO.md.
 
 ## Run
 
@@ -57,6 +57,7 @@ npm run kql
 | docs/DATAMODEL.md | every table with its columns |
 | docs/EIGENDOM.md | ownership and licence |
 | docs/CBW.md | Dutch incident notification rules, with sources |
+| docs/screens/ | screenshots of every window |
 
 ## Licence
 
