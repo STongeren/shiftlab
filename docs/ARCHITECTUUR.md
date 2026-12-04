@@ -74,7 +74,7 @@ Shiftlab is een offline SOC-dienstsimulator. Een dienst is data; de motor speelt
 | src/engine/clock     | simtijd, factor, pauze, timers                                                                                                                    |
 | src/engine/state     | onderzoeksstaat                                                                                                                                   |
 | src/engine/grader    | nakijker, score, debrief-opbouw                                                                                                                   |
-| src/workplace        | UI-vensters                                                                                                                                       |
+| src/workplace        | UI-vensters; debrief/ (nakijkscherm, vorige keer, dossier in localStorage), trainer/ (paneel, tweede scherm op #trainer, BroadcastChannel-sync)   |
 | src/shifts           | diensten als content: format.ts (het formaat), run.ts (dienst naar sessie en injects), rustige-nacht.ts; publiek alleen dienst B en Rustige nacht |
 | tests                | Vitest                                                                                                                                            |
 | docs                 | dit document, datamodel, tijd, Cbw, eigendom, dienst schrijven, trainer, privacy, handover                                                        |

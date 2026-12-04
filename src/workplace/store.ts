@@ -1,6 +1,7 @@
 // The workplace state. Every player action goes through here: it is written to
 // the journal (sim time), gets a short sound and a line in the status strip,
 // and where the portal would write a row, a row is written.
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import { MINUTE, type Row } from '../engine/generator'
 import { runQuery, KqlError, type QueryResult } from '../engine/kql'
@@ -36,7 +37,9 @@ import {
   type WindowId,
 } from './model'
 import type { Session } from './session'
-import type { ResolvedInject } from '../shifts'
+import type { Inject, ResolvedInject } from '../shifts'
+import { deriveState, type InvestigationState } from '../engine/state'
+import { startSync } from './trainer/sync'
 import { sfx } from './sfx'
 
 export interface TimePreset {
@@ -127,6 +130,15 @@ export interface WorkplaceState {
   feedback: Feedback | null
   trainerOpen: boolean
   muted: boolean
+  /** After the handover: the debrief screen. */
+  debriefOpen: boolean
+  /** The player's own "wat doe ik anders", kept with the local run summary. */
+  resolution: string
+  // trainer
+  answerKey: boolean
+  trainerNote: string
+  /** Per-analyst dossier, off by default. See docs/PRIVACY.md. */
+  dossier: boolean
   /** Bumped for list items that should animate in. */
   pulse: Record<string, number>
 
@@ -194,6 +206,16 @@ export interface WorkplaceState {
   act(kind: string, label: string, detail?: Record<string, unknown>, tone?: Feedback['tone']): void
   /** Journal only, no feedback strip: for things the player did not do on purpose, like opening a window. */
   note(kind: string, label: string, detail?: Record<string, unknown>): void
+
+  // debrief and trainer
+  openDebrief(): void
+  closeDebrief(): void
+  setResolution(text: string): void
+  setAnswerKey(v: boolean): void
+  setTrainerNote(text: string): void
+  setDossier(v: boolean): void
+  /** An inject from the trainer, delivered now. */
+  trainerInject(inject: Inject): void
 }
 
 let feedbackId = 0
@@ -237,7 +259,10 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
 
   const schedule = (message: ChatMessage) => {
     const s = session()
-    const plan = replyPlan(s.roster, message, now(), s.player.name)
+    const plan = replyPlan(s.roster, message, now(), s.player.name, {
+      state: deriveState(get().journal),
+      hints: s.run?.spec.hints ?? true,
+    })
     const pending = plan.map((p, i) => ({
       due: now() + p.delayMs,
       message: {
@@ -286,6 +311,12 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
     journal: [],
     feedback: null,
     trainerOpen: false,
+    debriefOpen: false,
+    resolution: '',
+    answerKey: false,
+    trainerNote: '',
+    dossier:
+      typeof localStorage !== 'undefined' && localStorage.getItem('shiftlab.dossier') === 'on',
     muted: false,
     pulse: {},
 
@@ -337,9 +368,14 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         journal: [],
         feedback: null,
         pulse: {},
+        debriefOpen: false,
+        resolution: '',
+        answerKey: false,
+        trainerNote: '',
       })
       s.clock.subscribe((st) => get().tick(st))
       s.clock.start(250)
+      stopSync = startSync(useWorkplace)
     },
 
     tick(clock) {
@@ -442,7 +478,9 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
 
     end() {
       get().session?.clock.stop()
-      set({ session: null })
+      stopSync?.()
+      stopSync = null
+      set({ session: null, debriefOpen: false })
     },
 
     open(id) {
@@ -1153,8 +1191,76 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       const a: Action = { id: `a${++actionId}`, at: t, wall: Date.now(), kind, label, detail }
       set((st) => ({ journal: [...st.journal, a] }))
     },
+
+    openDebrief() {
+      const s = session()
+      if (!s.clock.paused) s.clock.pause()
+      sfx.nav()
+      set({ debriefOpen: true, clock: s.clock.state() })
+    },
+    closeDebrief() {
+      const s = session()
+      if (s.clock.paused && !get().shiftClosed) s.clock.resume()
+      sfx.nav()
+      set({ debriefOpen: false, clock: s.clock.state() })
+    },
+    setResolution(text) {
+      set({ resolution: text })
+    },
+    setAnswerKey(v) {
+      sfx.click()
+      set({ answerKey: v })
+      get().note('trainer.answerkey', v ? 'Antwoordsleutel aan' : 'Antwoordsleutel uit')
+    },
+    setTrainerNote(text) {
+      set({ trainerNote: text })
+    },
+    setDossier(v) {
+      sfx.click()
+      if (typeof localStorage !== 'undefined')
+        localStorage.setItem('shiftlab.dossier', v ? 'on' : 'off')
+      set({ dossier: v })
+      get().note('trainer.dossier', v ? 'Dossier aan' : 'Dossier uit')
+    },
+    trainerInject(inject) {
+      const s = session()
+      const run = s.run
+      if (!run) {
+        get().act('trainer.inject.refused', 'Geen dienst geladen', undefined, 'error')
+        return
+      }
+      const t = now()
+      const r: ResolvedInject = { inject, at: t }
+      if (inject.kind === 'rows') {
+        for (const x of inject.rows)
+          s.dataset.inject(inject.table, t + (x.offsetMin ?? 0) * MINUTE, { ...x.row })
+      } else if (inject.kind === 'outage') {
+        s.dataset.addOutage({
+          table: inject.table,
+          from: t + inject.fromMin * MINUTE,
+          to: t + inject.toMin * MINUTE,
+          where: inject.where,
+        })
+      } else if (inject.kind === 'timing') {
+        run.applyTiming(s.dataset, inject)
+      } else if (inject.kind !== 'reply') {
+        set((st) => ({ pendingInjects: [...st.pendingInjects, { due: t, inject: r }] }))
+      }
+      get().note('trainer.inject', `Inject van de trainer: ${inject.kind} ${inject.id}`, {
+        kind: inject.kind,
+        id: inject.id,
+      })
+    },
   }
 })
+
+let stopSync: (() => void) | null = null
+
+/** The investigation state derived from the journal; memoised per journal length. */
+export function useInvestigation(): InvestigationState {
+  const journal = useWorkplace((s) => s.journal)
+  return useMemo(() => deriveState(journal), [journal])
+}
 
 /** Selector helpers. */
 export function useSession(): Session {

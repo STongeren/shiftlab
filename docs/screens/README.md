@@ -28,3 +28,7 @@ Gemaakt op 1440x900 met seed `docs-screens-1`, speler "Sam Testing", dienst dins
 | 17-klok.png            | klok, dienstvoortgang, SLA per open incident                                       |
 | 18-trainer.png         | trainerstrook: pauze en kloksnelheid                                               |
 | 19-rondleiding.png     | niveau 0: de rondleidingsopdracht van het open venster in de statusbalk            |
+| 20-trainer-paneel.jpg  | trainerpaneel: antwoordsleutel met score tot nu, de zeven CERT-vragen, inject       |
+| 21-debrief-handelingen.jpg | debrief: verwachte handelingen met waarom, volgorde, SLA, meldingen            |
+| 22-debrief-velden.jpg  | debrief: per veld jouw tekst, wat mist en hoe een senior het schrijft              |
+| 23-trainer-tweede-scherm.jpg | tweede scherm (#trainer): klok, pauze, inject, notitie, journaal             |

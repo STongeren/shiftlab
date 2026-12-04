@@ -8,6 +8,7 @@ import { LEVELS, SHIFTS, defaultStart, seedsOf, type LevelId } from './shifts'
 import { Session, type SessionOptions } from './workplace/session'
 import { useWorkplace } from './workplace/store'
 import { Workplace } from './workplace/Workplace'
+import { TrainerScreen } from './workplace/trainer/TrainerScreen'
 import './workplace/theme.css'
 
 const WORDS = [
@@ -249,6 +250,17 @@ function Loading({ session, onDone }: { session: Session; onDone: () => void }) 
 }
 
 export default function App() {
+  const [hash, setHash] = useState(() => location.hash)
+  useEffect(() => {
+    const on = () => setHash(location.hash)
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  if (hash === '#trainer') return <TrainerScreen />
+  return <Shift />
+}
+
+function Shift() {
   const [phase, setPhase] = useState<'start' | 'loading' | 'shift'>('start')
   const [session, setSession] = useState<Session | null>(null)
   const start = useWorkplace((s) => s.start)

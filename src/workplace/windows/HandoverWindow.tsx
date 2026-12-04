@@ -12,6 +12,7 @@ export function HandoverWindow() {
   const h = useWorkplace((s) => s.handover)
   const setH = useWorkplace((s) => s.setHandover)
   const submit = useWorkplace((s) => s.submitHandover)
+  const openDebrief = useWorkplace((s) => s.openDebrief)
   const closed = useWorkplace((s) => s.shiftClosed)
   const journal = useWorkplace((s) => s.journal)
   const version = useWorkplace((s) => s.incidentsVersion)
@@ -33,9 +34,14 @@ export function HandoverWindow() {
         </span>
         <span className="grow" />
         {closed ? (
-          <span className="saved-mark">
-            Overgedragen {h.submittedAt ? localClock(h.submittedAt, false) : ''}
-          </span>
+          <>
+            <span className="saved-mark">
+              Overgedragen {h.submittedAt ? localClock(h.submittedAt, false) : ''}
+            </span>
+            <button className="btn primary" onClick={openDebrief}>
+              Naar de debrief
+            </button>
+          </>
         ) : (
           <button className="btn primary" onClick={submit}>
             Dienst overdragen

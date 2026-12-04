@@ -141,7 +141,9 @@ Volgorde-eisen staan apart in `order`: dit voor dat, met de reden. Bewijs vastle
 
 ## 6. Rubriek per veld
 
-De nakijker (MP5) kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler.
+Meldplicht per dienst staat in `notifications: { required: ['cbwEarly', 'cbw72', 'avg'], why }`. Zonder dat veld verwacht de nakijker geen melding, en kost een ingediende melding de tien meldingspunten: een melding zonder incident is ook fout.
+
+De nakijker kijkt per veld: ticket (wie, wat, wanneer, waar, impact, volgende stap), escalatiebericht, overdracht (open, gedaan, wachtend, eerste handeling), meldingen. Per veld noem je de elementen die erin moeten staan, elk met meerdere geaccepteerde vormen als reguliere expressie (een IP, een hostnaam, een tijd in UTC of CET), en de reden. Daarnaast het senior-voorbeeld: hoe een ervaren analist dat veld zou schrijven. Dat voorbeeld komt in de debrief naast de tekst van de speler.
 
 ```ts
 { field: 'ticket.when', label: 'Wanneer',

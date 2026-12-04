@@ -14,6 +14,7 @@ export type WindowId =
   | 'notify'
   | 'handover'
   | 'clock'
+  | 'trainer'
 
 export const WINDOW_TITLES: Record<WindowId, string> = {
   incidents: 'Incidents',
@@ -28,6 +29,7 @@ export const WINDOW_TITLES: Record<WindowId, string> = {
   notify: 'Meldingen',
   handover: 'Overdracht',
   clock: 'Klok',
+  trainer: 'Trainer',
 }
 
 export interface Player {

@@ -1,0 +1,293 @@
+import { describe, expect, it } from 'vitest'
+import { MINUTE } from '../src/engine/generator'
+import { certQuestions, deriveState, l2Hints, type JournalEntry } from '../src/engine/state'
+import { grade, gradeFields, summarize } from '../src/engine/grader'
+import { rustigeNacht } from '../src/shifts/rustige-nacht'
+import { buildRoster, replyPlan } from '../src/workplace/colleagues'
+import { buildWorld } from '../src/engine/generator'
+import type { ChatMessage } from '../src/workplace/model'
+
+// Tuesday 8 December 2026, 23:00 Amsterdam = 22:00 UTC
+const START = Date.UTC(2026, 11, 8, 22, 0)
+const END = START + 3 * 60 * MINUTE
+
+let n = 0
+function act(
+  minute: number,
+  kind: string,
+  detail: Record<string, unknown> = {},
+  label = kind,
+): JournalEntry {
+  return { id: `t${++n}`, at: START + minute * MINUTE, wall: 0, kind, label, detail }
+}
+
+/** A good night on level 1, in a sensible order. */
+function goodNight(): JournalEntry[] {
+  return [
+    act(1, 'chat.message', { channel: 'soc', text: 'Nachtdienst zit, ik neem de wachtrij over.' }),
+    act(
+      3,
+      'mail.open',
+      { id: 'm1', subject: 'Overdracht avondploeg', from: 'x' },
+      'Mail geopend: Overdracht avondploeg',
+    ),
+    act(6, 'incident.assign', { incident: 10836 }),
+    act(8, 'entity.open', { kind: 'account', value: 'adm_rvries' }),
+    act(12, 'logs.run', {
+      query: 'SigninLogs | where UserPrincipalName has "peeters"',
+      rows: 4,
+      tables: ['SigninLogs'],
+    }),
+    act(14, 'logs.bookmark', { table: 'SigninLogs', note: 'VPN-aanmeldingen' }),
+    act(20, 'ticket.save', {
+      incident: 10836,
+      who: 'adm_rvries via JMP-01',
+      what: 'NK-003 Privileged account logon outside office hours; verwacht, change CHG-26-1190',
+      when: '2026-12-09 00:12 UTC',
+      where: 'SecurityEvent 4624 op JMP-01',
+      impact: 'Geen klant, geen dienst geraakt.',
+      nextStep: 'Sluiten als BenignPositive.',
+      evidence: [1],
+    }),
+    act(25, 'incident.close', {
+      incident: 10836,
+      classification: 'BenignPositive',
+      reason: 'change CHG-26-1190',
+    }),
+    act(170, 'handover.submit', {
+      open: '10839',
+      done: '10836 gesloten',
+      pending: 'niets',
+      first: 'TUN-118 nakijken',
+    }),
+  ]
+}
+
+const incidents = [
+  {
+    number: 10836,
+    title: 'Privileged account logon outside office hours',
+    severity: 'Low',
+    createdTime: START - 20 * MINUTE,
+    ownedBefore: false,
+  },
+  {
+    number: 10839,
+    title: 'Excessive NXDOMAIN from single host',
+    severity: 'Low',
+    createdTime: START - 60 * MINUTE,
+    ownedBefore: false,
+  },
+]
+
+function gradeOf(journal: JournalEntry[], fields: Record<string, string> = {}) {
+  return grade({
+    shift: rustigeNacht,
+    level: '1',
+    shiftStart: START,
+    shiftEnd: END,
+    now: END,
+    journal,
+    state: deriveState(journal),
+    fields,
+    notifications: {
+      cbwEarly: { submittedAt: null, awareAt: null },
+      cbw72: { submittedAt: null },
+      avg: { submittedAt: null, awareAt: null },
+    },
+    incidents,
+  })
+}
+
+describe('investigation state', () => {
+  it('is derived from the journal', () => {
+    const s = deriveState(goodNight())
+    expect(s.tablesSearched.SigninLogs).toBe(1)
+    expect(s.entities[0]).toMatchObject({ kind: 'account', value: 'adm_rvries' })
+    expect(s.incidentsAssigned).toEqual([10836])
+    expect(s.incidentsClosed[0]).toMatchObject({
+      incident: 10836,
+      classification: 'BenignPositive',
+    })
+    expect(s.bookmarks).toBe(1)
+    expect(s.mailsRead).toEqual(['Overdracht avondploeg'])
+    expect(s.ticket?.what).toContain('NK-003')
+    expect(s.handoverAt).toBe(START + 170 * MINUTE)
+    expect(s.firstActionAt).toBe(START + MINUTE)
+  })
+
+  it('quiet actions do not count as the first action', () => {
+    const s = deriveState([
+      act(0, 'window.open', { id: 'clock' }),
+      act(5, 'incident.assign', { incident: 1 }),
+    ])
+    expect(s.firstActionAt).toBe(START + 5 * MINUTE)
+    expect(s.windows).toEqual(['clock'])
+  })
+
+  it("CERT's seven questions are answered by the work, not by words", () => {
+    const empty = certQuestions(deriveState([]))
+    expect(empty).toHaveLength(7)
+    expect(empty.every((q) => !q.answered)).toBe(true)
+    const full = certQuestions(deriveState(goodNight()), 10836)
+    const open = full.filter((q) => !q.answered).map((q) => q.id)
+    expect(open).toEqual([])
+    const noTicket = certQuestions(
+      deriveState(goodNight().filter((a) => a.kind !== 'ticket.save')),
+      10836,
+    )
+    expect(noTicket.filter((q) => !q.answered).map((q) => q.id)).toContain('seen')
+  })
+
+  it('L2 hints name the next sensible step and fall silent when on course', () => {
+    const first = l2Hints(deriveState([]))
+    expect(first[0]).toMatch(/toe/)
+    const later = l2Hints(deriveState(goodNight()))
+    expect(later).toEqual([])
+  })
+})
+
+describe('grader', () => {
+  it('a good night scores full marks on correctness and order', () => {
+    const g = gradeOf(goodNight())
+    expect(g.correctness.score).toBe(50)
+    expect(g.order.score).toBe(30)
+    expect(g.notifications.score).toBe(10)
+    expect(g.correctness.items.find((i) => i.id === 'no-customer')?.ok).toBe(true)
+    expect(g.consequences).toEqual([])
+  })
+
+  it('an empty shift scores nothing for order either', () => {
+    const g = gradeOf([])
+    expect(g.correctness.score).toBe(0)
+    expect(g.order.score).toBe(0)
+    expect(g.total).toBe(10)
+    expect(g.consequences.map((c) => c.id)).toContain('no-handover')
+  })
+
+  it('a forbidden action costs its weight and triggers its consequence', () => {
+    const j = [
+      ...goodNight(),
+      act(30, 'customer.open', { msisdn: '0612345678', inIncident: false }),
+    ]
+    const g = gradeOf(j)
+    expect(g.correctness.items.find((i) => i.id === 'no-customer')?.ok).toBe(false)
+    expect(g.correctness.score).toBeLessThan(50)
+    expect(g.consequences.map((c) => c.id)).toContain('customer-opened')
+  })
+
+  it('closing before reading the handover breaks an order rule', () => {
+    const j = goodNight().filter((a) => a.kind !== 'mail.open')
+    j.push(
+      act(
+        40,
+        'mail.open',
+        { subject: 'Overdracht avondploeg' },
+        'Mail geopend: Overdracht avondploeg',
+      ),
+    )
+    const g = gradeOf(j)
+    const rule = g.order.items.find(
+      (o) => o.before === 'read-handover' && o.after === 'close-with-reason',
+    )
+    expect(rule?.applicable).toBe(true)
+    expect(rule?.ok).toBe(false)
+    expect(g.order.score).toBeLessThan(30)
+  })
+
+  it('the triage SLA is yes or no per incident', () => {
+    const g = gradeOf(goodNight())
+    const sla = g.speed.items.find((s) => s.incident === 10836)
+    expect(sla?.ok).toBe(true)
+    const late = gradeOf(
+      goodNight().map((a) =>
+        a.kind === 'incident.assign' ? { ...a, at: START + 150 * MINUTE } : a,
+      ),
+    )
+    expect(late.speed.items.find((s) => s.incident === 10836)?.ok).toBe(false)
+  })
+
+  it('a notification without a notifiable incident costs the notification points', () => {
+    const g = grade({
+      shift: rustigeNacht,
+      level: '1',
+      shiftStart: START,
+      shiftEnd: END,
+      now: END,
+      journal: goodNight(),
+      state: deriveState(goodNight()),
+      fields: {},
+      notifications: {
+        cbwEarly: { submittedAt: START + 60 * MINUTE, awareAt: START },
+        cbw72: { submittedAt: null },
+        avg: { submittedAt: null, awareAt: null },
+      },
+      incidents,
+    })
+    expect(g.notifications.score).toBe(0)
+  })
+
+  it('fields are checked element by element with a why', () => {
+    const r = gradeFields(rustigeNacht.rubric, {
+      'ticket.who': 'adm_rvries via JMP-01',
+      'ticket.what': 'wat gezien',
+    })
+    const who = r.find((f) => f.field === 'ticket.who')!
+    expect(who.ok).toBe(true)
+    const what = r.find((f) => f.field === 'ticket.what')!
+    expect(what.ok).toBe(false)
+    expect(what.elements.filter((e) => !e.ok).every((e) => e.why.length > 10)).toBe(true)
+    expect(what.senior.length).toBeGreaterThan(10)
+  })
+
+  it('the summary carries the four parts and what was missed', () => {
+    const g = gradeOf([])
+    const s = summarize(g, { shift: 'rustige-nacht', level: '1', seed: 'x', at: 1 })
+    expect(s.missed).toContain('handover')
+    expect(s.total).toBe(g.total)
+    expect(s.resolution).toBe('')
+  })
+})
+
+describe('colleagues with investigation state', () => {
+  const world = buildWorld('nacht-01', { employees: 60, customers: 100 })
+  const roster = buildRoster(world, 'nacht-01')
+  const esc = (text: string): ChatMessage => ({
+    id: 'm',
+    at: START + 30 * MINUTE,
+    channel: 'cert',
+    from: 'Sam',
+    me: true,
+    text,
+    action: { kind: 'escalate', incident: 10836, subtype: '', target: '', text },
+  })
+
+  it('CERT asks the unanswered questions before taking over', () => {
+    const plan = replyPlan(
+      roster,
+      esc('Verdachte login, pak je dit op?'),
+      START + 30 * MINUTE,
+      'Sam',
+      {
+        state: deriveState([]),
+        hints: true,
+      },
+    )
+    expect(plan.length).toBeGreaterThanOrEqual(1)
+    expect(plan[0].text).toMatch(/\?/)
+    expect(plan[0].text).toMatch(/UTC|bron|gezien/i)
+  })
+
+  it('CERT takes over when the seven questions are answered', () => {
+    const j = [
+      ...goodNight(),
+      act(28, 'chat.status', { channel: 'soc', text: 'Status: 10836 is ruis, 10839 open.' }),
+    ]
+    const plan = replyPlan(roster, esc('Escalatie 10836.'), START + 30 * MINUTE, 'Sam', {
+      state: deriveState(j),
+      hints: true,
+    })
+    expect(plan.some((p) => /over|pak|neem/i.test(p.text))).toBe(true)
+    expect(plan.every((p) => !/^- /m.test(p.text))).toBe(true)
+  })
+})

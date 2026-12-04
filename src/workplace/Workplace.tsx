@@ -19,6 +19,8 @@ import { TicketWindow } from './windows/TicketWindow'
 import { NotifyWindow } from './windows/NotifyWindow'
 import { HandoverWindow } from './windows/HandoverWindow'
 import { ClockWindow } from './windows/ClockWindow'
+import { TrainerPanel } from './trainer/TrainerPanel'
+import { Debrief } from './debrief/Debrief'
 import './theme.css'
 
 const NAV: { group: string; items: { id: WindowId; icon: IconName }[] }[] = [
@@ -77,6 +79,8 @@ function Window({ id }: { id: WindowId }) {
       return <HandoverWindow />
     case 'clock':
       return <ClockWindow />
+    case 'trainer':
+      return <TrainerPanel />
   }
 }
 
@@ -101,6 +105,9 @@ export function Workplace() {
   const setFactor = useWorkplace((s) => s.setFactor)
   const version = useWorkplace((s) => s.incidentsVersion)
   const journal = useWorkplace((s) => s.journal)
+  const debriefOpen = useWorkplace((s) => s.debriefOpen)
+  const openDebrief = useWorkplace((s) => s.openDebrief)
+  const shiftClosed = useWorkplace((s) => s.shiftClosed)
 
   const openCount = useMemo(
     () => currentIncidents(session.dataset, clock.now).filter((i) => i.status !== 'Closed').length,
@@ -158,6 +165,7 @@ export function Workplace() {
     Math.max(0, (clock.now - session.options.shiftStart) / (shiftEnd - session.options.shiftStart)),
   )
 
+  if (debriefOpen) return <Debrief />
   return (
     <div className="wp">
       <header className="wp-top">
@@ -225,7 +233,27 @@ export function Workplace() {
               </button>
             ))}
           </span>
-          <span>{journal.length} handelingen in het journaal</span>
+          <span>
+            {journal.filter((a) => a.kind !== 'window.open').length} handelingen in het journaal
+          </span>
+          <span className="grow" />
+          <button className="btn sm" onClick={() => open('trainer')}>
+            Paneel
+          </button>
+          <button
+            className="btn sm"
+            onClick={() => window.open(`${location.pathname}#trainer`, '_blank', 'noopener')}
+            title="Een tweede tab die meekijkt"
+          >
+            Tweede scherm
+          </button>
+          <button
+            className="btn sm"
+            onClick={openDebrief}
+            title={shiftClosed ? '' : 'Ook zonder overdracht'}
+          >
+            Debrief
+          </button>
         </div>
       )}
       <nav className="wp-nav">

@@ -419,6 +419,8 @@ export interface TourQuery {
 
 // ---------------------------------------------------------------- the shift
 
+export type NotificationKind = 'cbwEarly' | 'cbw72' | 'avg'
+
 export interface Shift {
   meta: ShiftMeta
   incidents: Incident[]
@@ -429,6 +431,8 @@ export interface Shift {
   rubric: FieldRubric[]
   debrief: Debrief
   tour?: { steps: TourStep[]; queries: TourQuery[] }
+  /** Which notifications the shift calls for. Absent: none, and a notification counts against. */
+  notifications?: { required: NotificationKind[]; why: string }
 }
 
 // ---------------------------------------------------------------- helpers

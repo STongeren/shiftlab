@@ -1164,3 +1164,198 @@ textarea {
   font-size: 12px;
   animation: fade 0.3s ease-out;
 }
+
+/* debrief: a full screen of its own, same grammar as the windows */
+.debrief {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 20px 12px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  gap: 10px;
+}
+.debrief .h {
+  margin-bottom: 0;
+}
+.debrief .tiles {
+  margin-bottom: 0;
+}
+.debrief .toolbar {
+  display: flex;
+  align-items: center;
+}
+.tiles.small {
+  grid-template-columns: repeat(4, 1fr);
+}
+.tiles.small .tile .v {
+  font-size: 17px;
+}
+.pane-sub {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 500;
+}
+.pane-b > .pane-sub:first-child {
+  margin-top: 0;
+}
+.tl-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+.tl-row:last-child {
+  border-bottom: 0;
+}
+.tl-row .tnum {
+  color: var(--muted);
+  padding-top: 1px;
+}
+.exp {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+.exp:last-child {
+  border-bottom: 0;
+}
+.exp.miss b {
+  color: var(--text);
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 1px;
+}
+.mark.ok {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+.mark.miss {
+  background: color-mix(in srgb, var(--high) 16%, transparent);
+  color: var(--high);
+}
+.exp .mark.ok,
+.exp .mark.miss {
+  width: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  white-space: nowrap;
+  justify-self: start;
+}
+.ok-txt {
+  color: var(--ok);
+}
+.miss-txt {
+  color: var(--high);
+}
+.fields .field {
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.fields .field:last-child {
+  border-bottom: 0;
+}
+.field-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.field-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.field-text {
+  white-space: pre-wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+  min-height: 30px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.field-text.senior {
+  border-style: dashed;
+  color: var(--text-2);
+}
+.cons {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-left: 3px solid var(--medium);
+  background: var(--bg);
+  border-radius: 0 var(--r) var(--r) 0;
+  line-height: 1.45;
+}
+ul.plain {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+ul.plain li {
+  margin-bottom: 4px;
+}
+.chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.chk input {
+  accent-color: var(--accent);
+}
+.wp-trainer .grow {
+  flex: 1;
+}
+
+/* trainer second screen */
+.trainer-screen {
+  height: 100%;
+  display: grid;
+  grid-template-rows: var(--top-h) 1fr;
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    'top'
+    'body';
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+.trainer-body {
+  grid-area: body;
+  display: grid;
+  grid-template-columns: 420px 1fr;
+  gap: 14px;
+  padding: 14px 20px;
+  min-height: 0;
+}
+.trainer-body > * {
+  min-height: 0;
+}
+.debrief .textarea,
+.trainer-body .textarea,
+.trainer-body .select {
+  width: 100%;
+  box-sizing: border-box;
+}

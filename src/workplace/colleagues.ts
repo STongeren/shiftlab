@@ -4,7 +4,14 @@
 // colleagues useful arrives with the shift state (MP5) and plugs in through
 // `replyPlan`.
 import { Rng, type World, MINUTE, localParts } from '../engine/generator'
+import { certQuestions, l2Hints, type InvestigationState } from '../engine/state'
 import type { ChannelId, ChatMessage, Colleague, StructuredAction } from './model'
+
+/** What colleagues know: the investigation state, and whether L2 may hint (a level switch). */
+export interface ReplyContext {
+  state: InvestigationState
+  hints: boolean
+}
 
 export interface Roster {
   all: Colleague[]
@@ -99,6 +106,7 @@ export function replyPlan(
   msg: ChatMessage,
   now: number,
   playerName: string,
+  ctx?: ReplyContext,
 ): PlannedReply[] {
   const rng = new Rng(`reply:${msg.id}`)
   const people = roster.byChannel[msg.channel]
@@ -123,18 +131,73 @@ export function replyPlan(
   switch (a.kind) {
     case 'escalate': {
       const who = msg.channel === 'cert' ? roster.cert : roster.l2
+      const first = slow ? base : rng.int(30_000, 2 * MINUTE)
+      if (msg.channel === 'cert') {
+        // The CERT answers from the state, never from the typed text: the
+        // questions it cannot find an answer to come back, early escalation is
+        // never punished.
+        const open = ctx ? certQuestions(ctx.state, a.incident).filter((q) => !q.answered) : []
+        if (open.length === 0)
+          return [
+            {
+              delayMs: first,
+              from: who,
+              text: rng.pick([
+                `Piket hier. Alles wat ik nodig heb staat erin. Ik neem ${inc} over; hou het op Active met jou als eigenaar tot ik het overzet, en blijf in dit kanaal.`,
+                `Ontvangen, dank. Bron, tijd, scope, bewijs: compleet. Ik pak ${inc} op en bel de shift lead. Blijf beschikbaar voor de blast radius.`,
+              ]),
+            },
+          ]
+        const ask = open.slice(0, 3)
+        const lines = ask.map((q) => `- ${q.question}`).join('\n')
+        return [
+          {
+            delayMs: first,
+            from: who,
+            text: rng.pick([
+              `Piket hier, dank voor de escalatie. Voordat ik overneem heb ik nog nodig:
+${lines}
+Zet het in het ticket of hier, dan ga ik erop.`,
+              `Ontvangen. Vroeg escaleren is goed; ik mis alleen nog:
+${lines}
+Geen haast met mooie zinnen, feiten zijn genoeg.`,
+            ]),
+          },
+          ...(ask.length < open.length
+            ? [
+                {
+                  delayMs: first + rng.int(3 * MINUTE, 6 * MINUTE),
+                  from: who,
+                  text: `En daarna: ${open
+                    .slice(3)
+                    .map((q) => q.question.replace(/\?$/, '').toLowerCase())
+                    .join('; ')}.`,
+                },
+              ]
+            : []),
+        ]
+      }
+      const hint = ctx?.hints ? l2Hints(ctx.state)[0] : undefined
       return [
         {
-          delayMs: slow ? base : rng.int(30_000, 2 * MINUTE),
+          delayMs: first,
           from: who,
-          text:
-            msg.channel === 'cert'
-              ? `Piket hier. Ik pak ${inc} op. Stuur je ticket en bookmarks, en hou het incident op Active met jou als eigenaar tot ik overneem.`
-              : `Ok, ${inc} staat bij mij. Zet je bevindingen in het ticket, ik kijk mee in de Logs.`,
+          text: hint
+            ? `Ok, ${inc} staat bij mij. ${hint}`
+            : `Ok, ${inc} staat bij mij. Zet je bevindingen in het ticket, ik kijk mee in de Logs.`,
         },
       ]
     }
-    case 'help':
+    case 'help': {
+      const hints = ctx?.hints ? l2Hints(ctx.state) : []
+      if (hints.length)
+        return [
+          {
+            delayMs: base,
+            from: roster.l2,
+            text: rng.pick([hints[0], hints[Math.min(1, hints.length - 1)]]),
+          },
+        ]
       return [
         {
           delayMs: base,
@@ -145,6 +208,7 @@ export function replyPlan(
           ]),
         },
       ]
+    }
     case 'status':
       return [
         {
