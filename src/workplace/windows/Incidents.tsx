@@ -463,9 +463,11 @@ function AlertCard({ alert }: { alert: Row }) {
       </div>
       {ext.length > 0 && <KV items={ext.map(([k, v]) => [k, v] as [string, string])} wrap />}
       <div style={{ display: 'flex', gap: 6, marginTop: 8, alignItems: 'center' }}>
-        <button className="btn sm" onClick={() => setShowRule((v) => !v)}>
-          {showRule ? 'Regel verbergen' : 'Analytics rule'}
-        </button>
+        {String(alert.ProductName ?? 'Azure Sentinel') === 'Azure Sentinel' && (
+          <button className="btn sm" onClick={() => setShowRule((v) => !v)}>
+            {showRule ? 'Regel verbergen' : 'Analytics rule'}
+          </button>
+        )}
         {rule && (
           <button className="btn sm" onClick={() => openInLogs(rule.query, '4h')}>
             <Icon.logs size={12} /> Open query in Logs

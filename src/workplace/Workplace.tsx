@@ -156,7 +156,7 @@ export function Workplace() {
     )
   }
 
-  const tourSteps = session.run?.tourSteps ?? []
+  const tourSteps = useMemo(() => session.run?.tourSteps ?? [], [session.run])
   const tourDone = useMemo(() => tourProgress(tourSteps, journal), [tourSteps, journal])
   const tourStep = tourSteps.findIndex((s) => s.window === active)
   const shiftEnd = session.dataset.shiftEnd

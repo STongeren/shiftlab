@@ -429,10 +429,20 @@ export class Dataset {
     })
     this.openIncidents.set(groupKey, tracked)
     // Incidents from earlier shifts were handled by the analysts on duty then.
-    const handled = created < this.shiftStart - 3 * HOUR && rng.chance(0.9)
+    // The shift just before may leave one behind; anything older than half a
+    // day someone has picked up since, so the queue is not a week of backlog.
+    const earlier = created < this.shiftStart - 3 * HOUR
+    const lastShiftDid = earlier && rng.chance(0.9)
+    const handled = lastShiftDid || created < this.shiftStart - 12 * HOUR
+    // the main stream stays as it was, so a seed keeps the rest of its data
+    if (handled && !lastShiftDid) rng = new Rng(`${this.seed}:backlog:${incidentNumber}`)
     if (handled) {
-      const analysts = this.world.employees.filter((e) => e.department === 'Security')
-      const analyst = rng.pick(analysts)
+      const security = this.world.employees.filter((e) => e.department === 'Security')
+      // a small world may have no security team; IT then covered the queue
+      const analysts = security.length
+        ? security
+        : this.world.employees.filter((e) => e.department === 'IT')
+      const analyst = rng.pick(analysts.length ? analysts : this.world.employees)
       const owner = {
         objectId: analyst.objectId,
         email: analyst.email,
@@ -567,17 +577,29 @@ export class Dataset {
           ]),
         ),
       ),
-      ExtendedProperties: JSON.stringify({
-        Query: rule.query,
-        'Query Period': '01:00:00',
-        'Trigger Operator': 'GreaterThan',
-        'Trigger Threshold': '0',
-        'Search Query Results Overall Count': String(a.count ?? 1),
-        'Analytic Rule Ids': `["${rule.ruleGuid}"]`,
-        'Alert generation status': 'Full alert created',
-        'Data Sources': `["${a.table}"]`,
-        ...(a.extended ?? {}),
-      }),
+      // A provider alert (Identity Protection and the like) carries the provider's own fields, not a scheduled rule's.
+      ExtendedProperties: JSON.stringify(
+        a.provider
+          ? {
+              State: 'Active',
+              'Detection Source': a.provider.productName,
+              'Detection Timing Type': 'realtime',
+              'Risk Level': rule.severity === 'High' ? 'high' : 'medium',
+              'Request Id': alertId,
+              ...(a.extended ?? {}),
+            }
+          : {
+              Query: rule.query,
+              'Query Period': '01:00:00',
+              'Trigger Operator': 'GreaterThan',
+              'Trigger Threshold': '0',
+              'Search Query Results Overall Count': String(a.count ?? 1),
+              'Analytic Rule Ids': `["${rule.ruleGuid}"]`,
+              'Alert generation status': 'Full alert created',
+              'Data Sources': `["${a.table}"]`,
+              ...(a.extended ?? {}),
+            },
+      ),
       ProductName: a.provider?.productName ?? 'Azure Sentinel',
       ProviderName: a.provider?.providerName ?? 'ASI Scheduled Alerts',
       RemediationSteps: '',

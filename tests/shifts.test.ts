@@ -16,7 +16,7 @@ import {
 import { rustigeNacht } from '../src/shifts/rustige-nacht'
 import { gradeFields } from '../src/engine/grader'
 import { withRunFacts } from '../src/workplace/debrief/grade'
-import { focusedOpen, parseEntities } from '../src/workplace/incidents'
+import { currentIncidents, focusedOpen, parseEntities } from '../src/workplace/incidents'
 import { backlog } from '../src/workplace/mailbox'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
@@ -426,5 +426,33 @@ describe('the handover names incidents nobody picked up', () => {
     )
     expect(backlog(start - 30 * HOUR, start)).toContain('1 dag;')
     expect(backlog(start - 4.5 * 24 * HOUR, start)).toContain('4 dagen;')
+  })
+})
+
+describe('the queue at the start is one shift deep, not a week', () => {
+  it('nothing older than half a day is still open, with a week of history', () => {
+    const start = Date.UTC(2026, 11, 8, 22, 0)
+    const s = new Session(
+      {
+        seed: 'nacht-03',
+        shiftStart: start,
+        shiftHours: 3,
+        factor: 4,
+        playerName: 'Sam',
+        density: 1,
+        shift: 'rustige-nacht',
+        level: '1',
+      },
+      { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 7 },
+    )
+    while (s.loadStep(50_000) < 1) {
+      /* generate */
+    }
+    const all = currentIncidents(s.dataset, start)
+    const open = all.filter((i) => i.status !== 'Closed')
+    expect(all.filter((i) => i.created < start - 24 * HOUR).length).toBeGreaterThan(5)
+    expect(
+      open.filter((i) => i.created < start - 12 * HOUR).map((i) => `${i.number} ${i.title}`),
+    ).toEqual([])
   })
 })

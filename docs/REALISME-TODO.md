@@ -118,3 +118,14 @@ De nachtdienst had alleen niveau 0 en 1, met de belofte in de debrief: "De nacht
 - **De query van een eigen alertregel hield `{victim}` letterlijk.** Die wordt nu ingevuld, ook in dienst B.
 - **De desk herkende een nummer alleen in precies de vorm uit de data** (+316...). Nu werkt 06, +316 en 00316, met of zonder spaties.
 - Een onbekend kanaal liet de hele werkplek leeg achter. Nu toont het chatvenster dan een kanaal zonder mensen.
+
+### Nacht 2a door de interface gespeeld
+
+- **De wachtrij was een week diep.** Een nieuwe analist begon met tientallen open incidenten van dagen terug. Nu heeft de vorige dienst bijna alles van ouder dan drie uur opgepakt, en ligt er niets open dat ouder is dan twaalf uur.
+- **De Identity Protection-alert droeg de velden van een geplande Sentinel-regel** (Query Period, Trigger Operator, Analytic Rule Ids) en had een knop "Analytics rule". Een alert van een provider heeft die niet. Nu staan er de velden van de provider (State, Detection Source, Detection Timing Type, Risk Level) en verschijnt de knop alleen bij Sentinel-alerts. Geldt ook voor dienst B.
+- **Het adres van de aanvaller zat in dezelfde /24 als het thuisadres en het kantoor.** Nu komt de aanvaller uit 203.0.113.0/24.
+- **De rijen van de aanvaller hadden ronde tijden** (.000 ms), de ruis niet. Nu hebben ze milliseconden zoals elke andere rij.
+- **Het resetticket had een eigen nummervorm** (SD-26-4xxx), naast de SD-nummers van klanten en de INC-nummers van IT. Nu is het een INC-26-ticket met kanaal internal, zoals de andere IT-tickets.
+- **De aanvaller kwam door MFA per sms, terwijl het account alleen Authenticator had.** Nu staat sms bij de methodes van het account, en tonen de aanmeldingen van de aanvaller "Text message" naar de laatste cijfers van de zakelijke lijn.
+- **De mail toonde de tijd twee keer.** Nu een keer, als lokale tijd, met de UTC-tijd bij aanwijzen.
+- Een kleine wereld zonder afdeling Security liet de geschiedenis vastlopen. Nu pakt die een IT-collega.

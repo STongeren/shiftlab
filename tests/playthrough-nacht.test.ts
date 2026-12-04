@@ -232,6 +232,11 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     if (level === '2b') p.at(40)
     const idp = p.incident('Unfamiliar sign-in')
     expect(idp, 'identity protection incident').toBeTruthy()
+    // a provider alert carries the provider's fields, not those of a scheduled rule
+    const ipc = p.query('SecurityAlert | where AlertType == "IPC-001" | take 1')!.rows[0]
+    const ext = JSON.parse(String(ipc.ExtendedProperties)) as Record<string, string>
+    expect(ext['Query Period']).toBeUndefined()
+    expect(ext['Detection Timing Type']).toBe('realtime')
     p.triage()
     const signins = p.query(`SigninLogs | where UserPrincipalName == "${c.victim}"`)!.rows
     const home = signins.filter((r) => String(r.ResultType) === '50126')
@@ -240,6 +245,19 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     )
     expect(home.length).toBeGreaterThanOrEqual(5)
     expect(attacker.some((r) => r.AppDisplayName === 'Noordkabel VPN')).toBe(true)
+    // the attacker comes from outside the company's own ranges, with real milliseconds and MFA by SMS
+    expect(c.attackerIp.startsWith('203.0.113.')).toBe(true)
+    expect(attacker.every((r) => new Date(String(r.TimeGenerated)).getTime() % 1000 !== 0)).toBe(
+      true,
+    )
+    for (const r of attacker) {
+      const mfa = (typeof r.MfaDetail === 'string' ? JSON.parse(r.MfaDetail) : r.MfaDetail) as {
+        authMethod?: string
+        authDetail?: string
+      }
+      expect(mfa.authMethod).toBe('Text message')
+      expect(mfa.authDetail?.endsWith(c.victimMsisdn.slice(-3))).toBe(true)
+    }
     st().bookmarkRow(attacker.at(-1)!, 'SigninLogs', 'VPN-aanmelding vanaf een vreemd adres')
 
     // how did someone else get the password: the reset, and the line behind the SMS code
@@ -247,6 +265,7 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
       `ServiceDesk_CL | where CallerMsisdn == "${c.victimMsisdn}" | project TimeGenerated, TicketId, Summary, Transcript`,
     )!.rows
     expect(reset.some((r) => String(r.Summary).includes('sms-code'))).toBe(true)
+    expect(reset.some((r) => /^INC-26-\d{4}$/.test(String(r.TicketId)))).toBe(true)
     const sims = p.query(`SimChange_CL | where Msisdn == "${c.victimMsisdn}"`)!.rows
     if (level === '2a') expect(sims.map((r) => r.ChangeType)).toContain('SimSwap')
     else expect(sims).toEqual([]) // the feed is down on 2b

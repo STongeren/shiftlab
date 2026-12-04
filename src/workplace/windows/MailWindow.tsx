@@ -1,7 +1,7 @@
 // The SOC mailbox: list, reading pane with full headers on demand, reply and
 // forward. The list and the body scroll; nothing else does.
 import { useMemo, useState } from 'react'
-import { localClock, localShort } from '../../engine/clock'
+import { localShort, utcIso } from '../../engine/clock'
 import { Icon } from '../icons'
 import type { Mail } from '../model'
 import { useSession, useWorkplace } from '../store'
@@ -190,8 +190,8 @@ export function MailWindow() {
                   <b style={{ color: 'var(--text-2)', fontWeight: 500 }}>{mail.fromName}</b> &lt;
                   {mail.from}&gt; aan {mail.to.join(', ')}
                   {mail.cc.length > 0 && `, cc ${mail.cc.join(', ')}`}
-                  <span style={{ marginLeft: 10 }}>
-                    {localShort(mail.at)} ({localClock(mail.at, false)} lokaal)
+                  <span style={{ marginLeft: 10 }} title={`${utcIso(mail.at)} UTC`}>
+                    {localShort(mail.at)} lokaal
                   </span>
                 </div>
               </div>

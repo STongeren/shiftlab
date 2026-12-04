@@ -222,6 +222,10 @@ export interface SigninOptions {
   correlationId?: string
   /** Event time, used inside AuthenticationDetails. */
   at?: number
+  /** Force the MFA method (one of the employee's), e.g. SMS for a swapped line. */
+  mfaMethod?: string
+  /** The phone the MFA code went to; its last digits show in MfaDetail. */
+  mfaPhone?: string
 }
 
 const NL_CITIES: Record<string, [string, number, number]> = {
@@ -258,7 +262,8 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
       }
     })()
   const mfa = resultType === '0' ? (o.mfaPassed ?? r.chance(0.3)) : false
-  const method = r.pick(e.mfaMethods)
+  const picked = r.pick(e.mfaMethods)
+  const method = o.mfaMethod ?? picked
   const correlationId = o.correlationId ?? r.uuid()
   const stepTime = new Date(o.at ?? ctx.hourStart).toISOString()
   const risk = o.risk ?? (r.chance(0.015) ? 'low' : 'none')
@@ -348,7 +353,9 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
                     ? 'FIDO2 security key'
                     : 'Phone call',
             authDetail:
-              method === 'SMS' || method === 'Phone call' ? `+31 ******${r.digits(3)}` : '',
+              method === 'SMS' || method === 'Phone call'
+                ? `+31 ******${o.mfaPhone ? o.mfaPhone.slice(-3) : r.digits(3)}`
+                : '',
           }
         : {},
     AuthenticationDetails: [

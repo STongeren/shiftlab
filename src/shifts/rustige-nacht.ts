@@ -23,7 +23,9 @@ const ATTACKER_LOCATION = {
 function takeoverTrail(c: ScriptCtx): void {
   const e = c.world.employeeByUpn.get(c.cast.vpnCaller)
   if (!e) return
-  const at = (min: number, sec = c.rng.int(0, 50)) => c.shiftStart + min * MINUTE + sec * 1000
+  // Real rows carry milliseconds; a run of .000 stamps would give the script away.
+  const at = (min: number, sec = c.rng.int(0, 50)) =>
+    c.shiftStart + min * MINUTE + sec * 1000 + c.rng.int(1, 999)
   const swapAgent = c.world.agents.find((a) => a.id === c.cast.swapAgent)
 
   // 16:22 local: the call centre swaps the SIM of the business line after security questions.
@@ -73,7 +75,7 @@ function takeoverTrail(c: ScriptCtx): void {
   const reset = c.ctx('takeover-reset', at(-383))
   reset.emit('ServiceDesk_CL', at(-383), {
     TicketId: c.cast.resetTicket,
-    Channel: 'phone',
+    Channel: 'internal',
     CallerMsisdn: c.cast.victimMsisdn,
     Summary: 'Wachtwoordreset medewerker, verificatie via sms-code',
     AgentId: c.cast.itsdAgent,
@@ -81,6 +83,8 @@ function takeoverTrail(c: ScriptCtx): void {
     Transcript: `Beller noemt zich ${e.displayName}, ${e.department}, en is het wachtwoord vergeten. Verificatie met een sms-code naar het zakelijke nummer ${c.cast.victimMsisdn}: geslaagd. Tijdelijk wachtwoord ingesteld, wijzigen bij de eerste aanmelding.`,
   })
   e.lastPasswordChange = at(-380)
+  // The SMS code only works because SMS is one of the account's MFA methods.
+  if (!e.mfaMethods.includes('SMS')) e.mfaMethods = [...e.mfaMethods, 'SMS']
 
   // 16:39 local: the first sign-in with the new password, MFA by SMS on the swapped line.
   const first = c.ctx('takeover-signin', at(-381))
@@ -96,6 +100,8 @@ function takeoverTrail(c: ScriptCtx): void {
       risk: 'low',
       at: at(-381),
       location: ATTACKER_LOCATION,
+      mfaMethod: 'SMS',
+      mfaPhone: c.cast.victimMsisdn,
     }),
   )
 
@@ -118,6 +124,8 @@ function takeoverTrail(c: ScriptCtx): void {
     riskEventTypes: ['unfamiliarFeatures'],
     at: at(19, 52),
     location: ATTACKER_LOCATION,
+    mfaMethod: 'SMS',
+    mfaPhone: c.cast.victimMsisdn,
   })
   vpnSignin.AppDisplayName = 'Noordkabel VPN'
   vpnSignin.ResourceDisplayName = 'Noordkabel VPN'
@@ -236,10 +244,10 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 
       victimSam: e.samAccountName,
       victimMsisdn: `+316${rng.digits(8)}`,
       bizAccount: `Z${rng.digits(8)}`,
-      attackerIp: `198.51.100.${rng.int(20, 230)}`,
+      attackerIp: `203.0.113.${rng.int(20, 130)}`,
       swapAgent: swapAgent?.id ?? 'onbekend',
       itsdAgent: `itsd-${rng.int(10, 40)}`,
-      resetTicket: `SD-26-4${rng.int(500, 599)}`,
+      resetTicket: `INC-26-${rng.int(4000, 4999)}`,
       cust1: cust1.msisdn,
       cust2: cust2.msisdn,
     }
@@ -619,7 +627,7 @@ Change management`,
       levels: ['0', '1'],
       channel: 'servicedesk',
       from: { role: 'servicedesk' },
-      text: '{vpnCallerName} heeft de reset gedaan en kan weer op de VPN. Ticket SD-26-4471 gesloten, tenzij jullie nog iets zien.',
+      text: '{vpnCallerName} heeft de reset gedaan en kan weer op de VPN. Ticket INC-26-4471 gesloten, tenzij jullie nog iets zien.',
     },
     {
       id: 'fraud-night',
@@ -1042,7 +1050,7 @@ NOC`,
         },
         {
           name: 'het adres van de aanvaller',
-          forms: ['\\b198\\.51\\.100\\.\\d{1,3}\\b'],
+          forms: ['\\b203\\.0\\.113\\.\\d{1,3}\\b'],
           why: 'Het NOC blokkeert een adres, geen verhaal.',
         },
       ],

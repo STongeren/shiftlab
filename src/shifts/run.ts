@@ -201,7 +201,7 @@ export class ShiftRun {
   }
 
   get tourSteps(): TourStep[] {
-    return this.spec.tour ? (this.shift.tour?.steps ?? []) : []
+    return (this.spec.tour && this.shift.tour?.steps) || NO_TOUR
   }
 
   mail(inject: MailInject, at: number, roster: Roster, player: Player): Mail {
@@ -362,6 +362,9 @@ function fillTexts<T>(value: T, fill: (t: string) => string): T {
  * A request target as the desk would read it: no spaces or dashes, lower case,
  * and a Dutch phone number in one form whether it was typed as 06, +316 or 00316.
  */
+/** One shared empty tour, so a memo on the steps stays put between renders. */
+const NO_TOUR: TourStep[] = []
+
 export function sameTarget(target: string): string {
   const t = target.replace(/[\s-]+/g, '').toLowerCase()
   if (!/^(\+|00)?\d{9,13}$/.test(t)) return t

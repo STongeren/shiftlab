@@ -2,7 +2,7 @@
 // apart, decoys named, expected actions with their why, every field next to
 // the senior example, the prescribed consequences, the expert's doubt, what
 // takes longer in reality, and "wat doe ik anders" with last time's number.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { localClock, localDate } from '../../engine/clock'
 import { MINUTE } from '../../engine/generator'
 import type { Grade } from '../../engine/grader'
@@ -51,14 +51,14 @@ export function Debrief() {
   const friction = run.injects.flatMap(({ inject }) =>
     (inject.kind === 'outage' || inject.kind === 'timing') && inject.reason ? [inject.reason] : [],
   )
-  const [saved, setSaved] = useState(false)
+  const saved = useRef(false)
 
   // the summary of this run replaces "vorige keer" the first time the debrief opens
   useEffect(() => {
-    if (!grade || saved) return
+    if (!grade || saved.current) return
     saveLast(summaryOf(st, grade))
-    setSaved(true)
-  }, [grade, saved, st])
+    saved.current = true
+  }, [grade, st])
 
   if (!grade) return null
   const g: Grade = grade
