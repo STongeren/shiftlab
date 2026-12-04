@@ -6,6 +6,7 @@ import { Icon, type IconName } from './icons'
 import { WINDOW_TITLES, type WindowId } from './model'
 import { useSession, useWorkplace } from './store'
 import { currentIncidents } from './incidents'
+import { tourProgress } from '../shifts'
 import { Incidents } from './windows/Incidents'
 import { Logs } from './windows/Logs'
 import { EntityPage } from './windows/EntityPage'
@@ -148,6 +149,9 @@ export function Workplace() {
     )
   }
 
+  const tourSteps = session.run?.tourSteps ?? []
+  const tourDone = useMemo(() => tourProgress(tourSteps, journal), [tourSteps, journal])
+  const tourStep = tourSteps.findIndex((s) => s.window === active)
   const shiftEnd = session.dataset.shiftEnd
   const progress = Math.min(
     1,
@@ -275,6 +279,20 @@ export function Workplace() {
         </div>
       </main>
       <footer className="wp-strip">
+        {tourSteps.length > 0 && tourStep >= 0 && (
+          <span className="tour" title={tourSteps[tourStep].task}>
+            <b>
+              Rondleiding {tourDone.filter(Boolean).length}/{tourSteps.length}
+            </b>
+            {tourDone[tourStep] ? (
+              <span className="ok">
+                <Icon.check size={12} /> {tourSteps[tourStep].task}
+              </span>
+            ) : (
+              <span>{tourSteps[tourStep].task}</span>
+            )}
+          </span>
+        )}
         {feedback ? (
           <span key={feedback.id} className={`fb ${feedback.tone}`}>
             {localClock(feedback.at, false)} {feedback.text}

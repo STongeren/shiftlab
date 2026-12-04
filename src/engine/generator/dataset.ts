@@ -72,6 +72,8 @@ export class Dataset {
   private readonly openIncidents = new Map<string, OpenIncident>()
   private decoysApplied = false
   private readonly decoys: Decoy[]
+  /** Source outages: rows in the window never arrive. */
+  private readonly outages: Outage[] = []
 
   constructor(opts: DatasetOptions) {
     this.options = {
@@ -227,8 +229,29 @@ export class Dataset {
     const stamped = stamp(this.stampRng(table, eventMs), timing, eventMs)
     row[TIME_COLUMN] = stamped.TimeGenerated
     row[INGESTION_COLUMN] = stamped._IngestionTime
+    if (this.lost(table, eventMs, row)) return row
     t.push(row)
     return row
+  }
+
+  /** A source stops delivering for a while: an agent that is off, a forwarder that is down. */
+  addOutage(o: Outage): void {
+    this.outages.push(o)
+  }
+
+  private lost(table: string, eventMs: number, row: Row): boolean {
+    for (const o of this.outages) {
+      if (o.table !== table || eventMs < o.from || eventMs >= o.to) continue
+      if (o.where && !Object.entries(o.where).every(([k, v]) => String(row[k] ?? '') === v))
+        continue
+      return true
+    }
+    return false
+  }
+
+  /** Raise an alert and its incident outside the hourly rule run, for instance from a shift inject. */
+  raiseAlert(rule: Rule, a: RuleAlert, at: number): void {
+    this.emitAlert(rule, a, at, new Rng(`${this.seed}:raise:${rule.id}:${at}`))
   }
 
   /** Add a row with TimeGenerated and _IngestionTime already set. */
@@ -586,6 +609,15 @@ export class Dataset {
     })
     open.rows.push({ at, row })
   }
+}
+
+export interface Outage {
+  table: string
+  /** True event time window, UTC ms. */
+  from: number
+  to: number
+  /** Only rows with these column values, for instance one host. */
+  where?: Record<string, string>
 }
 
 /** Sentinel's default grouping window for alerts of one rule on one entity. */

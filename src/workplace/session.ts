@@ -2,6 +2,7 @@
 // Built in two steps so the UI can show progress while the generator runs.
 import { Dataset, HOUR, type DatasetOptions } from '../engine/generator'
 import { SimClock } from '../engine/clock'
+import { ShiftRun, shiftById, type LevelId } from '../shifts'
 import { buildRoster, type Roster } from './colleagues'
 import type { Player } from './model'
 
@@ -12,6 +13,9 @@ export interface SessionOptions {
   factor: number
   playerName: string
   density: number
+  /** A shift from the registry and the level to play it on. Without one the shift is noise only. */
+  shift?: string
+  level?: LevelId
 }
 
 export class Session {
@@ -20,18 +24,24 @@ export class Session {
   readonly clock: SimClock
   readonly player: Player
   readonly roster: Roster
+  /** The shift being played, with its injects on absolute time. Null for a noise-only session. */
+  readonly run: ShiftRun | null
   /** Hour buckets that must exist before the shift can start. */
   private readonly loadTarget: number
 
   constructor(options: SessionOptions, datasetOptions: Partial<DatasetOptions> = {}) {
-    this.options = options
+    const shift = options.shift ? shiftById(options.shift) : undefined
+    if (options.shift && !shift) throw new Error(`unknown shift ${options.shift}`)
+    this.run = shift ? new ShiftRun(shift, options.level ?? '1', options.shiftStart) : null
+    this.options = { ...options, shiftHours: this.run ? this.run.hours : options.shiftHours }
     this.dataset = new Dataset({
       seed: options.seed,
       shiftStart: options.shiftStart,
-      shiftHours: options.shiftHours,
+      shiftHours: this.options.shiftHours,
       density: options.density,
       ...datasetOptions,
     })
+    this.run?.prepare(this.dataset)
     this.clock = new SimClock(options.shiftStart, options.factor)
     const sam = options.playerName
       .toLowerCase()

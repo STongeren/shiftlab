@@ -1,0 +1,561 @@
+// The shift format. A shift is content: metadata, level switches, injects on
+// simulation time, the truth, expected actions, a rubric per field and the
+// debrief. Nothing in here runs; src/shifts/run.ts turns a shift into a
+// session and the store delivers the injects. See docs/DIENST-SCHRIJVEN.md.
+import type { Row } from '../engine/generator'
+import type { ChannelId, WindowId } from '../workplace/model'
+
+// ---------------------------------------------------------------- levels
+
+export type LevelId = '0' | '1' | '2a' | '2b' | '3' | '4'
+
+export interface LevelSpec {
+  id: LevelId
+  name: string
+  /** Clock factor the level runs at. The trainer can still change it. */
+  factor: number
+  /** How many of the shift's incidents are switched on. */
+  incidents: number
+  /** Escalation to L2 and CERT is part of the exercise. */
+  escalation: boolean
+  /** L2 gives hints from the investigation state (MP5). */
+  hints: boolean
+  /** Missing source, late logs, clock skew. */
+  friction: boolean
+  /** Level 0 only: one assignment per window and a working query per table. */
+  tour: boolean
+  /** Reserved names: the format knows them, no shift plays them in project 1. */
+  reserved: boolean
+  description: string
+}
+
+export const LEVELS: Record<LevelId, LevelSpec> = {
+  '0': {
+    id: '0',
+    name: 'Rondleiding',
+    factor: 2,
+    incidents: 0,
+    escalation: false,
+    hints: false,
+    friction: false,
+    tour: true,
+    reserved: false,
+    description:
+      'Alle vensters, geen incident. Een opdracht per venster en een werkende query per tabel.',
+  },
+  '1': {
+    id: '1',
+    name: 'L1: triage',
+    factor: 4,
+    incidents: 1,
+    escalation: true,
+    hints: true,
+    friction: false,
+    tour: false,
+    reserved: false,
+    description: 'Ruis plus een echt incident. Escaleren mag, L2 helpt, de CERT vraagt terug.',
+  },
+  '2a': {
+    id: '2a',
+    name: 'L2: onderzoek',
+    factor: 6,
+    incidents: 2,
+    escalation: true,
+    hints: false,
+    friction: false,
+    tour: false,
+    reserved: false,
+    description: 'Twee incidenten. Tijdlijn, blast radius en bewijs zijn van jou.',
+  },
+  '2b': {
+    id: '2b',
+    name: 'L2: onderzoek met frictie',
+    factor: 6,
+    incidents: 2,
+    escalation: true,
+    hints: false,
+    friction: true,
+    tour: false,
+    reserved: false,
+    description:
+      'Als 2a, plus een bron die ontbreekt, logs die laat komen en een klok die afwijkt.',
+  },
+  '3': {
+    id: '3',
+    name: 'CERT on-call',
+    factor: 6,
+    incidents: 2,
+    escalation: true,
+    hints: false,
+    friction: true,
+    tour: false,
+    reserved: true,
+    description: 'Gereserveerd. Coordineren, containment kiezen, meldplicht beslissen.',
+  },
+  '4': {
+    id: '4',
+    name: 'Dienstleider',
+    factor: 6,
+    incidents: 3,
+    escalation: true,
+    hints: false,
+    friction: true,
+    tour: false,
+    reserved: true,
+    description: 'Gereserveerd. Onderbrekingen, een tweede P1, overdracht aan de volgende ploeg.',
+  },
+}
+
+export const PLAYABLE_LEVELS: LevelId[] = ['0', '1', '2a', '2b']
+
+// ---------------------------------------------------------------- metadata
+
+export type Weekday = 'ma' | 'di' | 'wo' | 'do' | 'vr' | 'za' | 'zo'
+export const WEEKDAY_INDEX: Record<Weekday, number> = {
+  zo: 0,
+  ma: 1,
+  di: 2,
+  wo: 3,
+  do: 4,
+  vr: 5,
+  za: 6,
+}
+
+export type EntryPoint =
+  | 'siem-alert'
+  | 'noc-ticket'
+  | 'servicedesk'
+  | 'external-cert'
+  | 'bank'
+  | 'fraud-rule'
+  | 'colleague'
+
+export const ENTRY_LABELS: Record<EntryPoint, string> = {
+  'siem-alert': 'SIEM-alert',
+  'noc-ticket': 'NOC-ticket',
+  servicedesk: 'melding via de klantenservice of servicedesk',
+  'external-cert': 'mail van een externe CERT',
+  bank: 'melding van een bank',
+  'fraud-rule': 'regel van de fraudedesk',
+  colleague: 'melding van een collega',
+}
+
+export interface ShiftMeta {
+  /** Stable id, also the key in the shift registry and in the saved results. */
+  id: string
+  name: string
+  telco: string
+  /** Day of the week and local start time; the loader picks the next such day. */
+  day: Weekday
+  startLocal: string
+  /** Simulation hours. */
+  hours: number
+  /** Seeds that are known to work: prefix-01 to prefix-count. */
+  seeds: { prefix: string; count: number }
+  /** Dutch, shown before the shift. Explains the clock factor. */
+  briefing: string
+  /** Levels this shift can be played on. */
+  levels: LevelId[]
+  /** Noise volume for the generator, 1 is the designed estate. */
+  density?: number
+}
+
+// ---------------------------------------------------------------- injects
+
+/** Who speaks or writes: a role in the roster, or a literal name. */
+export type Speaker =
+  | {
+      role:
+        | 'l2'
+        | 'lead'
+        | 'cert'
+        | 'noc'
+        | 'noc2'
+        | 'change'
+        | 'fraud'
+        | 'fraud2'
+        | 'servicedesk'
+        | 'servicedesk2'
+    }
+  | { name: string; upn?: string }
+
+interface InjectBase {
+  id: string
+  /** Minutes after the start of the shift, simulation time. Negative is before the shift. */
+  atMin: number
+  /** Only on these levels; absent means every level. */
+  levels?: LevelId[]
+  /** Only when this incident is switched on. */
+  incident?: string
+}
+
+export interface MailInject extends InjectBase {
+  kind: 'mail'
+  from: Speaker | { address: string; name: string; external: true; ip?: string; host?: string }
+  to?: string[]
+  cc?: string[]
+  subject: string
+  body: string
+  mailKind?: 'internal' | 'user-report' | 'external' | 'phishing' | 'notice'
+  auth?: {
+    spf?: 'pass' | 'fail' | 'softfail' | 'none'
+    dkim?: 'pass' | 'fail' | 'none'
+    dmarc?: 'pass' | 'fail' | 'none'
+  }
+  attachments?: { name: string; size: string }[]
+}
+
+export interface ChatInject extends InjectBase {
+  kind: 'chat'
+  channel: ChannelId
+  from: Speaker
+  text: string
+}
+
+/** An incoming phone call. The servicedesk takes it and posts the transcript. */
+export interface PhoneInject extends InjectBase {
+  kind: 'phone'
+  caller: string
+  callerRole: string
+  takenBy?: Speaker
+  transcript: string[]
+}
+
+/** A SIEM alert with its incident, outside the analytics rules. */
+export interface AlertInject extends InjectBase {
+  kind: 'alert'
+  /** An existing rule id (NK-001..) or a custom rule. */
+  rule:
+    | string
+    | {
+        id: string
+        name: string
+        severity: 'Informational' | 'Low' | 'Medium' | 'High'
+        tactics: string[]
+        techniques: string[]
+        description: string
+        query: string
+      }
+  compromisedEntity: string
+  entities: Record<string, unknown>[]
+  table: string
+  /** Minutes relative to the shift start; default a few minutes before the alert. */
+  startMin?: number
+  endMin?: number
+  count?: number
+  description?: string
+  extended?: Record<string, string>
+}
+
+/** Rows that truly happened at `atMin` plus each row's own offset. Timing per table applies. */
+export interface RowsInject extends InjectBase {
+  kind: 'rows'
+  table: string
+  rows: { offsetMin?: number; row: Row }[]
+}
+
+/** A source stops delivering: rows in the window never arrive. */
+export interface OutageInject extends InjectBase {
+  kind: 'outage'
+  table: string
+  /** Minutes relative to the shift start. */
+  fromMin: number
+  toMin: number
+  /** Only rows with these column values, for instance one host. */
+  where?: Record<string, string>
+  /** Shown in the debrief. */
+  reason: string
+}
+
+/** A source arrives late or with its clock off, from this moment on. */
+export interface TimingInject extends InjectBase {
+  kind: 'timing'
+  table: string
+  delayMeanMin?: number
+  delaySdMin?: number
+  skewMin?: number
+  reason: string
+}
+
+/** What the fraud desk or NOC answers when the player makes a request. */
+export interface ReplyInject extends InjectBase {
+  kind: 'reply'
+  to: 'fraud' | 'noc'
+  /** fraud: crm, sim, block. noc: block-ip, isolate, change. */
+  request: string
+  /** Matches on the request target when given (msisdn, host, ip). */
+  target?: string
+  delayMin: number
+  text: string
+}
+
+export type Inject =
+  | MailInject
+  | ChatInject
+  | PhoneInject
+  | AlertInject
+  | RowsInject
+  | OutageInject
+  | TimingInject
+  | ReplyInject
+
+// ---------------------------------------------------------------- truth
+
+export interface AttackStep {
+  id: string
+  /** Minutes relative to the shift start. */
+  atMin: number
+  technique: { id: string; name: string }
+  tactic: string
+  /** Dutch, one or two sentences. */
+  what: string
+  entities: string[]
+  /** Where the trace sits: table and a column=value that finds the rows. */
+  evidence: { table: string; column: string; value: string | number }[]
+}
+
+export interface Incident {
+  id: string
+  title: string
+  entry: EntryPoint
+  /** What the player gets first, in words. */
+  entryText: string
+  timeline: AttackStep[]
+  /** What only comes days later in reality. */
+  later: string[]
+}
+
+export interface Decoy {
+  id: string
+  title: string
+  /** Why it is not an incident. */
+  explanation: string
+}
+
+// ---------------------------------------------------------------- expected actions
+
+/** Matches journal entries: the action kind and, when given, a subset of its detail. */
+export interface ActionMatch {
+  kind: string
+  detail?: Record<string, string | number | boolean>
+  /** Free text that must appear in the action label or detail, case-insensitive. */
+  text?: string
+}
+
+export interface ExpectedAction {
+  id: string
+  label: string
+  match: ActionMatch
+  /** When true the action must not happen; doing it costs the weight. */
+  forbidden?: boolean
+  /** Only on these levels. */
+  levels?: LevelId[]
+  incident?: string
+  /** Weight in the correctness score. */
+  weight: number
+  /** Why it matters, shown when missed. */
+  why: string
+}
+
+export interface OrderRule {
+  /** This action id must come before that one. */
+  before: string
+  after: string
+  why: string
+}
+
+// ---------------------------------------------------------------- rubric
+
+export interface RubricElement {
+  name: string
+  /** Accepted forms, each a regular expression source, case-insensitive. One match is enough. */
+  forms: string[]
+  why: string
+}
+
+export interface FieldRubric {
+  /** ticket.who, escalation.what, handover.first, notify.cbwEarly.unlawful ... */
+  field: string
+  label: string
+  elements: RubricElement[]
+  /** How a senior would write the field, shown next to the player's text. */
+  senior: string
+  levels?: LevelId[]
+}
+
+// ---------------------------------------------------------------- debrief
+
+export interface Consequence {
+  id: string
+  /** Expected action ids that were missed, or an action match that happened. */
+  when: { missed?: string[]; happened?: ActionMatch }
+  /** What follows, in the world. Not a moral. */
+  text: string
+}
+
+export interface Debrief {
+  /** The first quarter of an hour, in words: what mattered then. */
+  firstQuarter: string
+  consequences: Consequence[]
+  /** Where the expert doubted. */
+  doubt: string
+  /** What takes longer in reality. */
+  slow: string[]
+}
+
+// ---------------------------------------------------------------- tour (level 0)
+
+export interface TourStep {
+  window: WindowId
+  task: string
+  done: ActionMatch
+}
+
+export interface TourQuery {
+  table: string
+  title: string
+  query: string
+}
+
+// ---------------------------------------------------------------- the shift
+
+export interface Shift {
+  meta: ShiftMeta
+  incidents: Incident[]
+  decoys: Decoy[]
+  injects: Inject[]
+  expected: ExpectedAction[]
+  order: OrderRule[]
+  rubric: FieldRubric[]
+  debrief: Debrief
+  tour?: { steps: TourStep[]; queries: TourQuery[] }
+}
+
+// ---------------------------------------------------------------- helpers
+
+/** Incident ids switched on for a level: the first `incidents` of the shift. */
+export function incidentsFor(shift: Shift, level: LevelId): string[] {
+  return shift.incidents.slice(0, LEVELS[level].incidents).map((i) => i.id)
+}
+
+/** Injects that apply on a level, in time order. */
+export function injectsFor(shift: Shift, level: LevelId): Inject[] {
+  const on = new Set(incidentsFor(shift, level))
+  const friction = LEVELS[level].friction
+  return shift.injects
+    .filter((i) => !i.levels || i.levels.includes(level))
+    .filter((i) => !i.incident || on.has(i.incident))
+    .filter((i) => friction || (i.kind !== 'outage' && i.kind !== 'timing'))
+    .sort((a, b) => a.atMin - b.atMin)
+}
+
+export function expectedFor(shift: Shift, level: LevelId): ExpectedAction[] {
+  const on = new Set(incidentsFor(shift, level))
+  return shift.expected
+    .filter((e) => !e.levels || e.levels.includes(level))
+    .filter((e) => !e.incident || on.has(e.incident))
+}
+
+export function rubricFor(shift: Shift, level: LevelId): FieldRubric[] {
+  return shift.rubric.filter((r) => !r.levels || r.levels.includes(level))
+}
+
+export function seedsOf(meta: ShiftMeta): string[] {
+  return Array.from(
+    { length: meta.seeds.count },
+    (_, i) => `${meta.seeds.prefix}-${String(i + 1).padStart(2, '0')}`,
+  )
+}
+
+/** Problems a shift author sees before anyone plays. Empty means fine. */
+export function validateShift(shift: Shift): string[] {
+  const out: string[] = []
+  const m = shift.meta
+  if (!/^[a-z0-9-]+$/.test(m.id))
+    out.push(`meta.id "${m.id}" moet kleine letters, cijfers en streepjes zijn`)
+  if (!/^\d{2}:\d{2}$/.test(m.startLocal)) out.push('meta.startLocal moet HH:MM zijn')
+  if (m.hours < 1 || m.hours > 12) out.push('meta.hours moet 1 tot 12 zijn')
+  if (m.seeds.count < 1) out.push('meta.seeds.count moet minstens 1 zijn')
+  if (!m.briefing.trim()) out.push('meta.briefing ontbreekt')
+  for (const l of m.levels) if (!LEVELS[l]) out.push(`onbekend niveau ${l}`)
+  for (const l of m.levels)
+    if (LEVELS[l].reserved) out.push(`niveau ${l} is gereserveerd en nog niet speelbaar`)
+  if (m.levels.includes('0') && !shift.tour) out.push('niveau 0 vraagt een rondleiding (tour)')
+  const ids = new Set<string>()
+  for (const i of shift.injects) {
+    if (ids.has(i.id)) out.push(`inject-id ${i.id} komt twee keer voor`)
+    ids.add(i.id)
+    if (i.atMin > m.hours * 60) out.push(`inject ${i.id} valt na het einde van de dienst`)
+    if (i.incident && !shift.incidents.some((x) => x.id === i.incident))
+      out.push(`inject ${i.id} hoort bij onbekend incident ${i.incident}`)
+    if (i.levels)
+      for (const l of i.levels)
+        if (!LEVELS[l]) out.push(`inject ${i.id} noemt onbekend niveau ${l}`)
+  }
+  const incIds = new Set(shift.incidents.map((i) => i.id))
+  for (const inc of shift.incidents) {
+    if (!inc.timeline.length) out.push(`incident ${inc.id} heeft geen tijdlijn`)
+    for (const s of inc.timeline) {
+      if (!/^T\d{4}(\.\d{3})?$/.test(s.technique.id))
+        out.push(`stap ${s.id} van ${inc.id}: techniek ${s.technique.id} is geen ATT&CK-id`)
+      if (!s.evidence.length) out.push(`stap ${s.id} van ${inc.id} wijst geen spoor aan`)
+    }
+  }
+  const expIds = new Set<string>()
+  for (const e of shift.expected) {
+    if (expIds.has(e.id)) out.push(`verwachte handeling ${e.id} komt twee keer voor`)
+    expIds.add(e.id)
+    if (e.incident && !incIds.has(e.incident))
+      out.push(`verwachte handeling ${e.id} hoort bij onbekend incident ${e.incident}`)
+  }
+  for (const o of shift.order) {
+    if (!expIds.has(o.before)) out.push(`volgorde: ${o.before} is geen verwachte handeling`)
+    if (!expIds.has(o.after)) out.push(`volgorde: ${o.after} is geen verwachte handeling`)
+  }
+  for (const r of shift.rubric) {
+    if (!r.elements.length) out.push(`rubriek ${r.field} heeft geen elementen`)
+    for (const el of r.elements)
+      for (const f of el.forms) {
+        try {
+          new RegExp(f, 'i')
+        } catch {
+          out.push(`rubriek ${r.field}, ${el.name}: ongeldige vorm ${f}`)
+        }
+      }
+    if (!r.senior.trim()) out.push(`rubriek ${r.field} mist het senior-voorbeeld`)
+  }
+  for (const c of shift.debrief.consequences)
+    for (const id of c.when.missed ?? [])
+      if (!expIds.has(id)) out.push(`gevolg ${c.id} noemt onbekende handeling ${id}`)
+  if (shift.debrief.consequences.length < 3 || shift.debrief.consequences.length > 4)
+    out.push('debrief: drie of vier voorgeschreven gevolgen')
+  if (shift.tour) {
+    for (const q of shift.tour.queries)
+      if (!q.query.trim()) out.push(`rondleiding: lege query voor ${q.table}`)
+  }
+  return out
+}
+
+/** Does a journal entry satisfy a match? Detail values compare as strings. */
+export function matchesAction(
+  a: { kind: string; label: string; detail?: Record<string, unknown> },
+  m: ActionMatch,
+): boolean {
+  if (a.kind !== m.kind) return false
+  if (m.detail)
+    for (const [k, v] of Object.entries(m.detail))
+      if (String(a.detail?.[k] ?? '') !== String(v)) return false
+  if (m.text) {
+    const hay = `${a.label} ${JSON.stringify(a.detail ?? {})}`.toLowerCase()
+    if (!hay.includes(m.text.toLowerCase())) return false
+  }
+  return true
+}
+
+/** Which tour steps are done, given the journal so far. */
+export function tourProgress(
+  steps: TourStep[],
+  journal: { kind: string; label: string; detail?: Record<string, unknown> }[],
+): boolean[] {
+  return steps.map((s) => journal.some((a) => matchesAction(a, s.done)))
+}

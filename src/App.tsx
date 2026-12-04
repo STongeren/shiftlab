@@ -1,8 +1,10 @@
 // Start screen, loading screen, workplace. The generator runs in slices on the
 // main thread so the bar moves; nothing else is needed before the shift starts.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { VERSION } from './engine/version'
 import { Rng } from './engine/generator'
+import { localFields } from './engine/clock'
+import { LEVELS, SHIFTS, defaultStart, seedsOf, type LevelId } from './shifts'
 import { Session, type SessionOptions } from './workplace/session'
 import { useWorkplace } from './workplace/store'
 import { Workplace } from './workplace/Workplace'
@@ -28,21 +30,47 @@ function randomSeed(): string {
   return `${r.pick(WORDS)}-${r.pick(WORDS)}-${r.int(10, 99)}`
 }
 
-function nextTuesday0700(): string {
-  const d = new Date()
-  d.setDate(d.getDate() + ((9 - d.getDay()) % 7 || 7))
-  d.setHours(7, 0, 0, 0)
+/** Value for a datetime-local input, in Amsterdam time. */
+function toLocalInput(ms: number): string {
+  const f = localFields(ms)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T07:00`
+  return `${f.year}-${pad(f.month)}-${pad(f.day)}T${pad(f.hour)}:${pad(f.minute)}`
 }
 
 function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
   const [name, setName] = useState('')
-  const [seed, setSeed] = useState(randomSeed)
-  const [start, setStart] = useState(nextTuesday0700)
-  const [hours, setHours] = useState(8)
-  const [factor, setFactor] = useState(2)
-  const [density, setDensity] = useState(1)
+  const [shiftId, setShiftId] = useState(SHIFTS[0].meta.id)
+  const shift = SHIFTS.find((s) => s.meta.id === shiftId) ?? SHIFTS[0]
+  const [level, setLevel] = useState<LevelId>(shift.meta.levels[0])
+  const [seedIndex, setSeedIndex] = useState(0)
+  const seeds = useMemo(() => seedsOf(shift.meta), [shift])
+  const [seed, setSeed] = useState(seeds[0])
+  const [start, setStart] = useState(() => toLocalInput(defaultStart(shift.meta)))
+  const [factor, setFactor] = useState(LEVELS[shift.meta.levels[0]].factor)
+  const [density, setDensity] = useState(shift.meta.density ?? 1)
+
+  const pickShift = (id: string) => {
+    const s = SHIFTS.find((x) => x.meta.id === id) ?? SHIFTS[0]
+    setShiftId(s.meta.id)
+    const l = s.meta.levels[0]
+    setLevel(l)
+    setFactor(LEVELS[l].factor)
+    setSeedIndex(0)
+    setSeed(seedsOf(s.meta)[0])
+    setStart(toLocalInput(defaultStart(s.meta)))
+    setDensity(s.meta.density ?? 1)
+  }
+  const pickLevel = (l: LevelId) => {
+    setLevel(l)
+    setFactor(LEVELS[l].factor)
+  }
+  const nextSeed = () => {
+    const i = (seedIndex + 1) % seeds.length
+    setSeedIndex(i)
+    setSeed(seeds[i])
+  }
+  const spec = LEVELS[level]
+
   return (
     <div className="start">
       <div className="start-card">
@@ -61,14 +89,26 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
           </label>
           <label>
             Dienst
-            <select className="select" disabled>
-              <option>Rustige dienst (alleen ruis)</option>
+            <select className="select" value={shiftId} onChange={(e) => pickShift(e.target.value)}>
+              {SHIFTS.map((s) => (
+                <option key={s.meta.id} value={s.meta.id}>
+                  {s.meta.name} ({s.meta.hours} uur, {s.meta.day} {s.meta.startLocal})
+                </option>
+              ))}
             </select>
           </label>
           <label>
             Niveau
-            <select className="select" disabled>
-              <option>0: rondleiding</option>
+            <select
+              className="select"
+              value={level}
+              onChange={(e) => pickLevel(e.target.value as LevelId)}
+            >
+              {shift.meta.levels.map((l) => (
+                <option key={l} value={l}>
+                  {l}: {LEVELS[l].name}
+                </option>
+              ))}
             </select>
           </label>
           <label>
@@ -81,18 +121,7 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
             />
           </label>
           <label>
-            Duur
-            <select
-              className="select"
-              value={hours}
-              onChange={(e) => setHours(Number(e.target.value))}
-            >
-              <option value={4}>4 uur</option>
-              <option value={8}>8 uur</option>
-            </select>
-          </label>
-          <label>
-            Kloksnelheid
+            Kloksnelheid (niveau {level}: {spec.factor}x)
             <select
               className="select"
               value={factor}
@@ -113,8 +142,8 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
                 value={seed}
                 onChange={(e) => setSeed(e.target.value)}
               />
-              <button className="btn" onClick={() => setSeed(randomSeed())}>
-                Nieuw
+              <button className="btn" onClick={nextSeed}>
+                Volgende
               </button>
             </span>
           </label>
@@ -131,6 +160,12 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
             </select>
           </label>
         </div>
+        <div className="brief">
+          <div>
+            <b>{spec.name}.</b> {spec.description}
+          </div>
+          <div className="brief-text">{shift.meta.briefing}</div>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <button
             className="btn primary"
@@ -140,10 +175,12 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
               onStart({
                 seed: seed.trim() || randomSeed(),
                 shiftStart: new Date(start).getTime(),
-                shiftHours: hours,
+                shiftHours: shift.meta.hours,
                 factor,
                 playerName: name.trim(),
                 density,
+                shift: shift.meta.id,
+                level,
               })
             }
           >

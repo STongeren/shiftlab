@@ -67,16 +67,16 @@ Shiftlab is een offline SOC-dienstsimulator. Een dienst is data; de motor speelt
 
 ## Mappen
 
-| Map | Inhoud |
-|---|---|
-| src/engine/generator | seeded PRNG, wereld, basisfrequenties, injects |
-| src/engine/kql | tokenizer, parser, compiler met statische typen, evaluator, foutmeldingen in Sentinel-stijl (zie KQL.md) |
-| src/engine/clock | simtijd, factor, pauze, timers |
-| src/engine/state | onderzoeksstaat |
-| src/engine/grader | nakijker, score, debrief-opbouw |
-| src/workplace | UI-vensters |
-| src/shifts | diensten als content (publiek: alleen dienst B en Rustige nacht) |
-| tests | Vitest |
-| docs | dit document, datamodel, tijd, Cbw, eigendom, dienst schrijven, trainer, privacy, handover |
+| Map                  | Inhoud                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| src/engine/generator | seeded PRNG, wereld, basisfrequenties, injects                                                                                                    |
+| src/engine/kql       | tokenizer, parser, compiler met statische typen, evaluator, foutmeldingen in Sentinel-stijl (zie KQL.md)                                          |
+| src/engine/clock     | simtijd, factor, pauze, timers                                                                                                                    |
+| src/engine/state     | onderzoeksstaat                                                                                                                                   |
+| src/engine/grader    | nakijker, score, debrief-opbouw                                                                                                                   |
+| src/workplace        | UI-vensters                                                                                                                                       |
+| src/shifts           | diensten als content: format.ts (het formaat), run.ts (dienst naar sessie en injects), rustige-nacht.ts; publiek alleen dienst B en Rustige nacht |
+| tests                | Vitest                                                                                                                                            |
+| docs                 | dit document, datamodel, tijd, Cbw, eigendom, dienst schrijven, trainer, privacy, handover                                                        |
 
 Diensten met niet-publieke veldnamen staan buiten deze repo (D:\shiftlab-kpn).

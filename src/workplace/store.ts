@@ -36,6 +36,7 @@ import {
   type WindowId,
 } from './model'
 import type { Session } from './session'
+import type { ResolvedInject } from '../shifts'
 import { sfx } from './sfx'
 
 export interface TimePreset {
@@ -78,6 +79,11 @@ interface PendingMail {
   mail: Mail
 }
 
+interface PendingInject {
+  due: number
+  inject: ResolvedInject
+}
+
 export interface WorkplaceState {
   session: Session | null
   clock: ClockState
@@ -99,6 +105,8 @@ export interface WorkplaceState {
   mailFocus: string | null
   mailFolder: 'inbox' | 'sent'
   pendingMails: PendingMail[]
+  /** Shift injects still to deliver. */
+  pendingInjects: PendingInject[]
   // chat
   messages: ChatMessage[]
   activeChannel: ChannelId
@@ -184,6 +192,8 @@ export interface WorkplaceState {
 
   // journal
   act(kind: string, label: string, detail?: Record<string, unknown>, tone?: Feedback['tone']): void
+  /** Journal only, no feedback strip: for things the player did not do on purpose, like opening a window. */
+  note(kind: string, label: string, detail?: Record<string, unknown>): void
 }
 
 let feedbackId = 0
@@ -260,6 +270,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
     mailFocus: null,
     mailFolder: 'inbox',
     pendingMails: [],
+    pendingInjects: [],
     messages: [],
     activeChannel: 'soc',
     pendingChat: [],
@@ -311,6 +322,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         mails: past,
         mailFocus: null,
         pendingMails: future,
+        pendingInjects: (s.run?.timed ?? []).map((inject) => ({ due: inject.at, inject })),
         messages: chatter.filter((m) => m.at <= t),
         pendingChat: chatter.filter((m) => m.at > t).map((m) => ({ due: m.at, message: m })),
         unread: {},
@@ -358,6 +370,43 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         sfx.arrive()
         pulse('mail')
       }
+      // shift injects
+      const dueInj = st.pendingInjects.filter((p) => p.due <= t)
+      if (dueInj.length && s.run) {
+        const run = s.run
+        const newMails: Mail[] = []
+        const newMsgs: ChatMessage[] = []
+        let alerts = 0
+        for (const { inject: r } of dueInj) {
+          const inj = r.inject
+          if (inj.kind === 'mail') newMails.push(run.mail(inj, r.at, s.roster, s.player))
+          else if (inj.kind === 'chat') newMsgs.push(run.chat(inj, r.at, s.roster))
+          else if (inj.kind === 'phone') newMsgs.push(run.phone(inj, r.at, s.roster))
+          else if (inj.kind === 'alert') {
+            run.alert(s.dataset, inj, r.at)
+            alerts++
+          } else if (inj.kind === 'timing') run.applyTiming(s.dataset, inj)
+        }
+        patch.pendingInjects = st.pendingInjects.filter((p) => p.due > t)
+        if (newMails.length) {
+          patch.mails = [...(patch.mails ?? st.mails), ...newMails]
+          pulse('mail')
+        }
+        if (newMsgs.length) {
+          const unread = { ...(patch.unread ?? st.unread) }
+          for (const m of newMsgs)
+            if (m.channel !== st.activeChannel || st.activeWindow !== 'chat')
+              unread[m.channel] = (unread[m.channel] ?? 0) + 1
+          patch.messages = [...(patch.messages ?? st.messages), ...newMsgs]
+          patch.unread = unread
+          pulse('chat')
+        }
+        if (alerts) {
+          patch.incidentsVersion = st.incidentsVersion + 1
+          pulse('incidents')
+        }
+        if (newMails.length || newMsgs.length || alerts) sfx.arrive()
+      }
       // fraud desk requests that complete
       const done = st.crmRequests.filter((r) => !r.done && r.due <= t)
       if (done.length) {
@@ -404,6 +453,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       const unread = { ...st.unread }
       if (id === 'chat') delete unread[st.activeChannel]
       set({ activeWindow: id, openTabs: tabs, unread })
+      get().note('window.open', `Venster ${id}`, { id })
     },
 
     closeTab(id) {
@@ -791,6 +841,34 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         },
       )
       schedule(msg)
+      if (action && (action.kind === 'fraud-request' || action.kind === 'noc-request') && s.run) {
+        const reply = s.run.replyFor(
+          action.kind === 'fraud-request' ? 'fraud' : 'noc',
+          action.subtype,
+          action.target,
+        )
+        if (reply) {
+          const from = action.kind === 'fraud-request' ? s.roster.fraud[0] : s.roster.noc[0]
+          const due = now() + reply.delayMin * MINUTE
+          set((st) => ({
+            pendingChat: [
+              ...st.pendingChat,
+              {
+                due,
+                message: {
+                  id: `reply-${reply.id}-${msg.id}`,
+                  at: due,
+                  channel: msg.channel,
+                  from: from.name,
+                  me: false,
+                  text: reply.text,
+                  action: null,
+                },
+              },
+            ],
+          }))
+        }
+      }
       if (action?.kind === 'fraud-request' && action.target)
         get().requestCrm(
           action.target,
@@ -1069,6 +1147,11 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         journal: [...st.journal, a],
         feedback: { id: ++feedbackId, at: t, text: label, tone },
       }))
+    },
+    note(kind, label, detail) {
+      const t = now()
+      const a: Action = { id: `a${++actionId}`, at: t, wall: Date.now(), kind, label, detail }
+      set((st) => ({ journal: [...st.journal, a] }))
     },
   }
 })

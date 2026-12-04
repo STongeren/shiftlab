@@ -1,1 +1,14 @@
-// shift definitions as content, see docs/DIENST-SCHRIJVEN.md (MP4)
+// Shift registry. A shift is content in the format of ./format.ts; see
+// docs/DIENST-SCHRIJVEN.md. Public shifts only; shifts with non-public field
+// names live outside this repository.
+import type { Shift } from './format'
+import { rustigeNacht } from './rustige-nacht'
+
+export const SHIFTS: Shift[] = [rustigeNacht]
+
+export function shiftById(id: string): Shift | undefined {
+  return SHIFTS.find((s) => s.meta.id === id)
+}
+
+export * from './format'
+export { ShiftRun, defaultStart, speakerOf, type ResolvedInject } from './run'

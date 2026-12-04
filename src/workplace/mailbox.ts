@@ -75,7 +75,7 @@ export function mailId(prefix = 'm'): string {
   return `${prefix}-${Date.now().toString(36)}-${counter}`
 }
 
-interface Seed {
+export interface MailSeed {
   at: number
   kind: MailKind
   from: string
@@ -88,7 +88,7 @@ interface Seed {
   attachments?: { name: string; size: string }[]
 }
 
-function make(s: Seed): Mail {
+export function makeMail(s: MailSeed): Mail {
   const id = mailId()
   const to = s.to ?? [SOC]
   return {
@@ -147,7 +147,7 @@ export function seedMailbox(
   const date = iso(shiftStart).slice(0, 10)
 
   const mails: Mail[] = [
-    make({
+    makeMail({
       at: h(-0.6),
       kind: 'internal',
       from: nightLead.upn,
@@ -167,7 +167,7 @@ Groet,
 ${nightLead.name}`,
       headers: { senderHost: 'MBX2-UTR.nk.example', senderIp: '10.20.7.41' },
     }),
-    make({
+    makeMail({
       at: h(-14),
       kind: 'notice',
       from: hr.upn,
@@ -183,7 +183,7 @@ ${hr.displayName}
 HR`,
       headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
     }),
-    make({
+    makeMail({
       at: h(-20),
       kind: 'notice',
       from: it.upn,
@@ -199,7 +199,7 @@ ${it.displayName}
 IT Infrastructuur`,
       headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
     }),
-    make({
+    makeMail({
       at: h(1.4),
       kind: 'user-report',
       from: roster.servicedesk[0].upn,
@@ -230,7 +230,7 @@ Afdeling Facturatie`,
       attachments: [{ name: 'original.eml', size: '11 kB' }],
       headers: { senderHost: 'MBX3-UTR.nk.example', senderIp: '10.20.7.42' },
     }),
-    make({
+    makeMail({
       at: h(2.6),
       kind: 'external',
       from: 'csirt@partner-telecom.example',
@@ -264,7 +264,7 @@ Partner Telecom CSIRT
         dmarc: 'pass',
       },
     }),
-    make({
+    makeMail({
       at: h(3.9),
       kind: 'external',
       from: 'advisories@ncsc-nl.example',
@@ -290,7 +290,7 @@ This is a simulated advisory for training. The real NCSC publishes advisories at
         dmarc: 'pass',
       },
     }),
-    make({
+    makeMail({
       at: h(5.3),
       kind: 'user-report',
       from: reporter2.upn,
@@ -305,7 +305,7 @@ ${reporter2.displayName}
 ${reporter2.department}`,
       headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
     }),
-    make({
+    makeMail({
       at: h(6.1),
       kind: 'external',
       from: 'abuse@hosting-provider.example',

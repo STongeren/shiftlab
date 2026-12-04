@@ -17,7 +17,7 @@ export type {
   Channel,
 } from './world'
 export { Dataset, DEFAULT_SOURCES } from './dataset'
-export type { DatasetOptions, DatasetStats } from './dataset'
+export type { DatasetOptions, DatasetStats, Outage } from './dataset'
 export type { HourCtx, Source, TruthLabel } from './context'
 export {
   DEFAULT_TIMING,

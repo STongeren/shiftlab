@@ -165,3 +165,63 @@ export function duration(ms: number): string {
           : `${s}s`
   return neg ? `-${out}` : out
 }
+
+/** UTC ms for a wall-clock moment in Amsterdam (month 1 to 12). */
+export function fromLocal(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+): number {
+  const guess = Date.UTC(year, month - 1, day, hour, minute)
+  const offset = (ms: number) => {
+    const p = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TIMEZONE,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    }).formatToParts(ms)
+    const n = (t: string) => Number(p.find((x) => x.type === t)!.value)
+    return Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute')) - ms
+  }
+  // two passes: the offset at the guess may differ from the offset at the answer around a DST change
+  const first = guess - offset(guess)
+  return guess - offset(first)
+}
+
+/** Calendar fields of a UTC instant in Amsterdam. */
+export function localFields(ms: number): {
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  weekday: number
+} {
+  const p = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TIMEZONE,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    weekday: 'short',
+  }).formatToParts(ms)
+  const n = (t: string) => Number(p.find((x) => x.type === t)!.value)
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+    p.find((x) => x.type === 'weekday')!.value,
+  )
+  return {
+    year: n('year'),
+    month: n('month'),
+    day: n('day'),
+    hour: n('hour'),
+    minute: n('minute'),
+    weekday: wd,
+  }
+}

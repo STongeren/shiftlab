@@ -1,0 +1,296 @@
+import { describe, expect, it, afterEach } from 'vitest'
+import { HOUR, MINUTE } from '../src/engine/generator'
+import { runQuery } from '../src/engine/kql'
+import {
+  LEVELS,
+  SHIFTS,
+  ShiftRun,
+  defaultStart,
+  injectsFor,
+  matchesAction,
+  tourProgress,
+  validateShift,
+  type Shift,
+} from '../src/shifts'
+import { rustigeNacht } from '../src/shifts/rustige-nacht'
+import { Session } from '../src/workplace/session'
+import { useWorkplace } from '../src/workplace/store'
+
+// A small world and a short history keep these tests under a few seconds.
+const SMALL = { world: { employees: 80, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
+// Tuesday 8 December 2026, 23:00 Amsterdam = 22:00 UTC
+const START = Date.UTC(2026, 11, 8, 22, 0)
+
+function session(level: '0' | '1', seed = 'nacht-01'): Session {
+  const s = new Session(
+    {
+      seed,
+      shiftStart: START,
+      shiftHours: 8,
+      factor: LEVELS[level].factor,
+      playerName: 'Sam Testing',
+      density: 0.4,
+      shift: 'rustige-nacht',
+      level,
+    },
+    SMALL,
+  )
+  while (s.loadStep(10_000) < 1) {
+    /* generate */
+  }
+  return s
+}
+
+afterEach(() => {
+  useWorkplace.getState().end()
+})
+
+describe('shift format', () => {
+  it('every registered shift validates', () => {
+    for (const s of SHIFTS) expect(validateShift(s), s.meta.id).toEqual([])
+  })
+
+  it('validation names the problems', () => {
+    const bad: Shift = {
+      ...rustigeNacht,
+      meta: { ...rustigeNacht.meta, id: 'Fout Id', levels: ['0', '3'] },
+      injects: [...rustigeNacht.injects, { ...rustigeNacht.injects[0], id: 'cert-piket' }],
+      order: [{ before: 'nope', after: 'handover', why: '' }],
+    }
+    const problems = validateShift(bad)
+    expect(problems.some((p) => p.includes('meta.id'))).toBe(true)
+    expect(problems.some((p) => p.includes('gereserveerd'))).toBe(true)
+    expect(problems.some((p) => p.includes('twee keer'))).toBe(true)
+    expect(problems.some((p) => p.includes('nope'))).toBe(true)
+  })
+
+  it('levels switch the clock, the incidents and the tour', () => {
+    expect(LEVELS['0'].factor).toBe(2)
+    expect(LEVELS['1'].factor).toBe(4)
+    expect(LEVELS['2a'].factor).toBe(6)
+    expect(LEVELS['2b'].friction).toBe(true)
+    expect(LEVELS['3'].reserved).toBe(true)
+    const r0 = new ShiftRun(rustigeNacht, '0', START)
+    const r1 = new ShiftRun(rustigeNacht, '1', START)
+    expect(r0.tourSteps.length).toBe(12)
+    expect(r1.tourSteps.length).toBe(0)
+    // the quiet night has the same injects on both levels; the reply is not timed
+    expect(r0.timed.map((i) => i.inject.id)).toEqual(r1.timed.map((i) => i.inject.id))
+    expect(r1.timed.some((i) => i.inject.kind === 'reply')).toBe(false)
+    expect(r1.replyFor('noc', 'change', 'CHG-26-1190')?.id).toBe('reply-noc-change')
+    expect(r1.replyFor('fraud', 'sim', '31612345678')).toBeNull()
+  })
+
+  it('friction injects only apply on friction levels', () => {
+    const withFriction: Shift = {
+      ...rustigeNacht,
+      meta: { ...rustigeNacht.meta, levels: ['1', '2b'] },
+      injects: [
+        ...rustigeNacht.injects,
+        {
+          id: 'fw-late',
+          kind: 'timing',
+          atMin: -60,
+          table: 'CommonSecurityLog',
+          delayMeanMin: 20,
+          reason: 'forwarder',
+        },
+        {
+          id: 'edr-off',
+          kind: 'outage',
+          atMin: 0,
+          table: 'DeviceProcessEvents',
+          fromMin: -120,
+          toMin: 180,
+          where: { DeviceName: 'jmp-01.nk.example' },
+          reason: 'EDR-agent uit',
+        },
+      ],
+    }
+    expect(injectsFor(withFriction, '1').map((i) => i.id)).not.toContain('fw-late')
+    expect(injectsFor(withFriction, '2b').map((i) => i.id)).toContain('fw-late')
+    expect(injectsFor(withFriction, '2b').map((i) => i.id)).toContain('edr-off')
+  })
+
+  it('injects resolve to absolute simulation time, in order', () => {
+    const run = new ShiftRun(rustigeNacht, '1', START)
+    const call = run.injects.find((i) => i.inject.id === 'vpn-call')!
+    expect(call.at).toBe(START + 27 * MINUTE)
+    const ats = run.timed.map((i) => i.at)
+    expect([...ats].sort((a, b) => a - b)).toEqual(ats)
+  })
+
+  it('picks the next Tuesday 23:00 Amsterdam as the default start', () => {
+    const monday = Date.UTC(2026, 11, 7, 12, 0) // Monday 7 December, 13:00 Amsterdam
+    expect(defaultStart(rustigeNacht.meta, monday)).toBe(START)
+    const tuesdayLate = Date.UTC(2026, 11, 8, 22, 30) // Tuesday 23:30 Amsterdam, already past
+    expect(defaultStart(rustigeNacht.meta, tuesdayLate)).toBe(START + 7 * 24 * HOUR)
+  })
+
+  it('matches journal entries by kind, detail and text', () => {
+    const a = {
+      kind: 'mail.open',
+      label: 'Mail geopend: Overdracht nachtdienst',
+      detail: { id: 'm1' },
+    }
+    expect(matchesAction(a, { kind: 'mail.open', text: 'overdracht' })).toBe(true)
+    expect(matchesAction(a, { kind: 'mail.open', text: 'phishing' })).toBe(false)
+    expect(matchesAction(a, { kind: 'mail.send' })).toBe(false)
+    const b = { kind: 'chat.message', label: 'Bericht in #soc', detail: { channel: 'soc' } }
+    expect(matchesAction(b, { kind: 'chat.message', detail: { channel: 'soc' } })).toBe(true)
+    expect(matchesAction(b, { kind: 'chat.message', detail: { channel: 'noc' } })).toBe(false)
+    const done = tourProgress(rustigeNacht.tour!.steps, [a, b])
+    expect(done.filter(Boolean).length).toBe(2)
+  })
+})
+
+describe('Rustige nacht in the workplace', () => {
+  it('loads on level 0 with the tour and no incident timeline', () => {
+    const s = session('0')
+    expect(s.run?.level).toBe('0')
+    expect(s.options.shiftHours).toBe(3)
+    expect(s.dataset.shiftEnd - s.dataset.shiftStart).toBe(3 * HOUR)
+    expect(s.run?.tourSteps.length).toBe(12)
+    expect(s.run?.shift.incidents).toEqual([])
+  })
+
+  it('delivers mail, chat and the phone call on the clock', () => {
+    const s = session('1')
+    const store = useWorkplace.getState()
+    store.start(s)
+    expect(useWorkplace.getState().pendingInjects.length).toBe(8)
+    const at = (min: number) => {
+      s.clock.set(START + min * MINUTE)
+      useWorkplace.getState().tick(s.clock.state())
+    }
+    at(3)
+    expect(useWorkplace.getState().messages.some((m) => m.id === 'inj-cert-piket')).toBe(false)
+    at(5)
+    const st1 = useWorkplace.getState()
+    expect(st1.messages.some((m) => m.id === 'inj-cert-piket' && m.channel === 'cert')).toBe(true)
+    expect(st1.unread.cert).toBe(1)
+    at(28)
+    const phone = useWorkplace.getState().messages.find((m) => m.id === 'inj-vpn-call')!
+    expect(phone.channel).toBe('servicedesk')
+    expect(phone.from).toBe(s.roster.servicedesk[0].name)
+    expect(phone.text).toContain('Annemiek Peeters')
+    expect(phone.text).toContain('wachtwoord')
+    at(42)
+    const mail = useWorkplace.getState().mails.find((m) => m.subject.startsWith('CHG-26-1190'))!
+    expect(mail).toBeTruthy()
+    expect(mail.fromName).toBe(s.roster.change.name)
+    expect(mail.headers).toContain('Authentication-Results')
+    expect(mail.at).toBe(START + 41 * MINUTE)
+    at(170)
+    expect(useWorkplace.getState().pendingInjects.length).toBe(0)
+  })
+
+  it('answers a NOC change request with the shift reply', () => {
+    const s = session('1')
+    const store = useWorkplace.getState()
+    store.start(s)
+    s.clock.set(START + 50 * MINUTE)
+    useWorkplace.getState().setChannel('noc')
+    useWorkplace.getState().sendChat('', {
+      kind: 'noc-request',
+      incident: null,
+      subtype: 'change',
+      target: 'CHG-26-1190',
+      text: '',
+    })
+    const pending = useWorkplace.getState().pendingChat
+    const reply = pending.find((p) => p.message.text.includes('CHG-26-1190 (proxy-herstart'))
+    expect(reply).toBeTruthy()
+    expect(reply!.due).toBe(START + 56 * MINUTE)
+  })
+
+  it('journals window opens quietly, for the tour', () => {
+    const s = session('0')
+    useWorkplace.getState().start(s)
+    useWorkplace.getState().open('clock')
+    const st = useWorkplace.getState()
+    expect(st.journal.some((a) => a.kind === 'window.open' && a.detail?.id === 'clock')).toBe(true)
+    expect(st.feedback).toBeNull()
+    const done = tourProgress(s.run!.tourSteps, st.journal)
+    expect(done[s.run!.tourSteps.findIndex((t) => t.window === 'clock')]).toBe(true)
+  })
+
+  it('every tour query runs on the data', () => {
+    const s = session('0')
+    const now = START + 60 * MINUTE
+    for (const q of rustigeNacht.tour!.queries) {
+      const r = runQuery(q.query, {
+        dataset: s.dataset,
+        now,
+        timeRange: { from: now - 24 * HOUR, to: now },
+      })
+      expect(r.columns.length, q.table).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('alerts and outages from a shift', () => {
+  it('raises an alert with its incident and drops rows in an outage', () => {
+    const shift: Shift = {
+      ...rustigeNacht,
+      meta: { ...rustigeNacht.meta, id: 'test-alert', levels: ['2b'] },
+      injects: [
+        {
+          id: 'a1',
+          kind: 'alert',
+          atMin: 30,
+          rule: 'NK-001',
+          compromisedEntity: 'sam.testing@noordkabel.example',
+          table: 'SigninLogs',
+          entities: [{ Type: 'account', Name: 'sam.testing', UPNSuffix: 'noordkabel.example' }],
+          count: 7,
+        },
+        {
+          id: 'o1',
+          kind: 'outage',
+          atMin: 0,
+          table: 'Syslog',
+          fromMin: 0,
+          toMin: 60,
+          reason: 'rsyslog down',
+        },
+      ],
+    }
+    const s = new Session(
+      {
+        seed: 'nacht-02',
+        shiftStart: START,
+        shiftHours: 3,
+        factor: 6,
+        playerName: 'Sam Testing',
+        density: 0.4,
+      },
+      SMALL,
+    )
+    const run = new ShiftRun(shift, '2b', START)
+    run.prepare(s.dataset)
+    const before = s.dataset.table('Syslog').length
+    s.dataset.inject('Syslog', START + 10 * MINUTE, { Computer: 'x', SyslogMessage: 'lost' })
+    expect(s.dataset.table('Syslog').length).toBe(before)
+    s.dataset.inject('Syslog', START + 70 * MINUTE, { Computer: 'x', SyslogMessage: 'kept' })
+    expect(s.dataset.table('Syslog').length).toBe(before + 1)
+
+    const incidentsBefore = s.dataset.table('SecurityIncident').length
+    const a = run.timed.find((i) => i.inject.id === 'a1')!
+    run.alert(s.dataset, a.inject as never, a.at)
+    expect(s.dataset.table('SecurityIncident').length).toBe(incidentsBefore + 1)
+    const alert = s.dataset
+      .table('SecurityAlert')
+      .window(START, START + 3 * HOUR)
+      .find((r) => r.CompromisedEntity === 'sam.testing@noordkabel.example')!
+    expect(alert).toBeTruthy()
+    expect(String(alert.ExtendedProperties)).toContain('"Search Query Results Overall Count":"7"')
+    const inc = s.dataset
+      .table('SecurityIncident')
+      .window(START, START + 3 * HOUR)
+      .find((r) => (r.AlertIds as string[]).includes(alert.SystemAlertId as string))!
+    expect(inc).toBeTruthy()
+    expect(inc.Status).toBe('New')
+    expect(inc.AlertIds).toEqual([alert.SystemAlertId])
+  })
+})
