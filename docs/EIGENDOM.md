@@ -49,8 +49,12 @@ Over een publieke code-repository staat in geen van de documenten iets. Over het
 
 ## Commit-hash voorbestaand werk
 
-Wordt ingevuld op 31 januari 2027 bij het taggen van v0.1.
+v0.1 is de eerste complete versie van de motor (ontwikkelmijlpaal, 4 december
+2026). De **definitieve stand voor de bijlage bij de stageovereenkomst** is die
+van 31 januari 2027; als de motor tot dan doorontwikkelt, wordt die stand apart
+getagd en hieronder toegevoegd. Beide tags leggen voorbestaand werk vast.
 
 | Datum | Tag | Commit |
 |---|---|---|
-| | | |
+| 2026-12-04 | v0.1 | 1a2b72d16c5e715f39c9685203769d048d04522f |
+| 2027-01-31 | (volgt) | (wordt getagd bij de aanvraag) |
