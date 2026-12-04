@@ -15,12 +15,14 @@ kamer verzamelen.
 
 - 2 of 3 spelers, L1- of L2-niveau, geen uitleg vooraf behalve "je neemt een
   dienst over, alles staat op het scherm".
-- Dienst: **Phishing en een jump host** (dienst B), niveau **1** voor L1-spelers,
+- Dienst: **Donderdagochtend** (dienst B; het onderwerp staat alleen in het
+  trainerpaneel), niveau **1** voor L1-spelers,
   **2a** voor wie verder is. Niveau 2b (frictie) alleen als er tijd over is.
 - Per speler een eigen seed uit phish-01..20, zodat de cast verschilt en spelers
   elkaar niet kunnen naspelen.
 - Klok op de standaard van het niveau (niveau 1: 4x, niveau 2a: 6x). De trainer
   pauzeert alleen bij een technische hapering, niet om te helpen.
+- Laat spelers vooraf niet de README of docs/ lezen: daar staat wat de dienst is.
 - Duur: niveau 1 is 4 uur dienst op 4x is ongeveer 60 minuten; 2a op 6x ongeveer
   40 minuten. Reken 90 minuten per speler met debrief.
 

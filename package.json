@@ -1,7 +1,7 @@
 {
   "name": "shiftlab",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "format": "prettier --write",
     "sample": "tsx scripts/sample.ts",
-    "kql": "tsx scripts/kql-selfcheck.ts"
+    "kql": "tsx scripts/kql-selfcheck.ts",
+    "profile": "tsx scripts/profile-load.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

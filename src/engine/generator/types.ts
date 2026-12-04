@@ -23,7 +23,8 @@ export class Table {
   readonly name: string
   readonly schema: TableSchema
   rows: Row[] = []
-  private sorted = true
+  /** rows[0..sortedLength) are in time order; anything after was pushed since. */
+  private sortedLength = 0
   private valueIndex = new Map<string, Map<Value, number[]>>()
 
   constructor(schema: TableSchema) {
@@ -32,8 +33,6 @@ export class Table {
   }
 
   push(row: Row): void {
-    const last = this.rows[this.rows.length - 1]
-    if (last && (last[TIME_COLUMN] as number) > (row[TIME_COLUMN] as number)) this.sorted = false
     this.rows.push(row)
     this.valueIndex.clear()
   }
@@ -42,11 +41,35 @@ export class Table {
     for (const r of rows) this.push(r)
   }
 
-  /** Sort by TimeGenerated once; cheap to call repeatedly. */
+  /**
+   * Bring the rows in time order, stable on insertion order for equal times.
+   * The generator appends an hour at a time, so only the new tail is sorted and
+   * merged into the sorted part from the first row it overlaps; re-sorting the
+   * whole table every hour made loading quadratic.
+   */
   sort(): void {
-    if (this.sorted) return
-    this.rows.sort((a, b) => (a[TIME_COLUMN] as number) - (b[TIME_COLUMN] as number))
-    this.sorted = true
+    const n = this.rows.length
+    if (this.sortedLength === n) return
+    const time = (r: Row) => r[TIME_COLUMN] as number
+    const tail = this.rows.slice(this.sortedLength).sort((a, b) => time(a) - time(b))
+    // first row of the sorted part that must come after the tail's first row
+    let lo = 0
+    let hi = this.sortedLength
+    const first = time(tail[0])
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (time(this.rows[mid]) <= first) lo = mid + 1
+      else hi = mid
+    }
+    const head = this.rows.slice(lo, this.sortedLength)
+    let i = 0
+    let j = 0
+    let k = lo
+    while (i < head.length && j < tail.length)
+      this.rows[k++] = time(head[i]) <= time(tail[j]) ? head[i++] : tail[j++]
+    while (i < head.length) this.rows[k++] = head[i++]
+    while (j < tail.length) this.rows[k++] = tail[j++]
+    this.sortedLength = n
     this.valueIndex.clear()
   }
 

@@ -262,6 +262,32 @@ Een dienst die niveau 0 kent heeft een `tour`: per venster een opdracht met een 
   done: { kind: 'mail.open', text: 'Overdracht' } }
 ```
 
+### Een naam die niets verraadt
+
+De speler ziet de naam en de briefing van een dienst voordat hij begint. Zet er
+dus niet in wat er gebeurt: "Donderdagochtend", niet "Phishing en een jump host".
+Het onderwerp gaat in `meta.topic`; dat tonen alleen het trainerpaneel en de
+debrief.
+
+### Een gemelde mail met de originele headers
+
+Wie de headers moet lezen, heeft de mail nodig zoals die bij de medewerker
+binnenkwam. Een `mail`-inject met `forwarded` zet het origineel met eigen
+`Received`- en `Authentication-Results`-regels onder het meldbericht:
+
+```ts
+{ id: 'reported-mail', kind: 'mail', atMin: 69, mailKind: 'user-report',
+  from: { name: '{victimName}', upn: '{victim}' },
+  subject: 'Gemeld als phishing: Actie vereist: je wachtwoord verloopt vandaag',
+  body: 'Dit bericht is door de gebruiker gemeld met Phishing melden.',
+  forwarded: {
+    from: { address: 'it-support@noordkabel-servicedesk.example',
+            name: 'Noordkabel IT Service', ip: '203.0.113.140' },
+    to: '{victim}', atMin: 14,
+    subject: 'Actie vereist: je wachtwoord verloopt vandaag', body: '...',
+    auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass' } } }
+```
+
 ## Lege sjabloon
 
 Kopieer naar `src/shifts/<id>.ts`, voeg de dienst toe aan `src/shifts/index.ts`,
@@ -283,6 +309,7 @@ export const mijnDienst: Shift = {
     briefing: ``,                      // Nederlands, legt de klokfactor uit
     levels: ['0', '1'],
     density: 1,                        // ruisvolume, 1 is de ontworpen omvang
+    topic: '',                         // waar de dienst over gaat; alleen trainer en debrief
   },
 
   // Optioneel: alleen als er per seed iets verschilt (wie klikte, welke host).

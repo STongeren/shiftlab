@@ -158,6 +158,11 @@ export interface ShiftMeta {
   levels: LevelId[]
   /** Noise volume for the generator, 1 is the designed estate. */
   density?: number
+  /**
+   * What the shift is about, for the trainer and the debrief. The player never
+   * sees it before the debrief: a shift with its answer in the title is a quiz.
+   */
+  topic?: string
 }
 
 // ---------------------------------------------------------------- injects
@@ -203,6 +208,24 @@ export interface MailInject extends InjectBase {
     dmarc?: 'pass' | 'fail' | 'none'
   }
   attachments?: { name: string; size: string }[]
+  /**
+   * A reported message: the original as it reached the user, with its own
+   * headers, appended under the body the way a report button or a forward
+   * delivers it. This is where the player reads SPF, DKIM, DMARC and alignment.
+   */
+  forwarded?: {
+    from: { address: string; name: string; ip: string; host?: string }
+    to: string
+    /** When the original arrived, minutes after the shift start. */
+    atMin: number
+    subject: string
+    body: string
+    auth?: {
+      spf?: 'pass' | 'fail' | 'softfail' | 'none'
+      dkim?: 'pass' | 'fail' | 'none'
+      dmarc?: 'pass' | 'fail' | 'none'
+    }
+  }
 }
 
 export interface ChatInject extends InjectBase {

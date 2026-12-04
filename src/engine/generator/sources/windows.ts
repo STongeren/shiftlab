@@ -757,7 +757,7 @@ function newSession(ctx: HourCtx, host: Host, user: Employee, admin = false): Se
 }
 
 function workstationSession(ctx: HourCtx, t: number, ws: Host): void {
-  const user = ctx.world.employees.find((e) => e.id === ws.owner)!
+  const user = ctx.world.employeeById.get(ws.owner!)!
   const s = newSession(ctx, ws, user)
   const dc = dcOf(ctx, ws.site)
   const unlock = ctx.rng.chance(0.55)

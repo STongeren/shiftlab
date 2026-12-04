@@ -201,11 +201,21 @@ function Loading({ session, onDone }: { session: Session; onDone: () => void }) 
   const [stats, setStats] = useState(session.dataset.stats())
   const done = useRef(false)
   useEffect(() => {
-    let raf = 0
+    // A MessageChannel yields to the browser between steps without the
+    // throttling that requestAnimationFrame gets in a background tab, so the
+    // load keeps going when the player looks at another tab meanwhile.
+    const channel = new MessageChannel()
+    let stopped = false
+    let lastPaint = 0
     const step = () => {
-      const p = session.loadStep(90)
-      setProgress(p)
-      setStats(session.dataset.stats())
+      if (stopped) return
+      const p = session.loadStep(50)
+      const now = performance.now()
+      if (p >= 1 || now - lastPaint > 100) {
+        lastPaint = now
+        setProgress(p)
+        setStats(session.dataset.stats())
+      }
       if (p >= 1) {
         if (!done.current) {
           done.current = true
@@ -213,10 +223,14 @@ function Loading({ session, onDone }: { session: Session; onDone: () => void }) 
         }
         return
       }
-      raf = requestAnimationFrame(step)
+      channel.port2.postMessage(0)
     }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
+    channel.port1.onmessage = step
+    channel.port2.postMessage(0)
+    return () => {
+      stopped = true
+      channel.port1.close()
+    }
   }, [session, onDone])
   const tables = Object.entries(stats.rows)
     .filter(([, n]) => n > 0)

@@ -12,7 +12,7 @@ import {
 } from '../engine/generator'
 import { fromLocal, localFields } from '../engine/clock'
 import type { Roster } from '../workplace/colleagues'
-import { makeMail } from '../workplace/mailbox'
+import { buildHeaders, makeMail } from '../workplace/mailbox'
 import type { ChatMessage, Colleague, Mail, Player } from '../workplace/model'
 import {
   LEVELS,
@@ -193,13 +193,43 @@ export class ShiftRun {
 
   mail(inject: MailInject, at: number, roster: Roster, player: Player): Mail {
     const external = 'external' in inject.from
-    const from = external
-      ? {
-          name: (inject.from as { name: string }).name,
-          upn: (inject.from as { address: string }).address,
-        }
-      : speakerOf(roster, inject.from as Speaker)
+    const from = {
+      ...(external
+        ? {
+            name: (inject.from as { name: string }).name,
+            upn: (inject.from as { address: string }).address,
+          }
+        : speakerOf(roster, inject.from as Speaker)),
+    }
+    from.name = this.fill(from.name)
+    from.upn = this.fill(from.upn)
     const ext = inject.from as { ip?: string; host?: string }
+    let body = this.fill(inject.body)
+    const f = inject.forwarded
+    if (f) {
+      const sent = this.shiftStart + f.atMin * MINUTE
+      const original = {
+        from: this.fill(f.from.address),
+        to: [this.fill(f.to)],
+        subject: this.fill(f.subject),
+        at: sent,
+        messageId: `${sent.toString(36)}.${Math.abs(hash(f.subject)).toString(36)}@${this.fill(f.from.address).split('@')[1]}`,
+        senderIp: f.from.ip,
+        senderHost: f.from.host ?? `mail.${this.fill(f.from.address).split('@')[1]}`,
+        spf: f.auth?.spf ?? 'pass',
+        dkim: f.auth?.dkim ?? 'pass',
+        dmarc: f.auth?.dmarc ?? 'pass',
+        internal: false,
+      }
+      body += `
+
+----- Gemeld bericht (original.eml) -----
+${buildHeaders(original)}
+
+Van: ${this.fill(f.from.name)} <${original.from}>
+
+${this.fill(f.body)}`
+    }
     const to = inject.to ?? ['soc@noordkabel.example']
     return makeMail({
       at,
@@ -209,7 +239,7 @@ export class ShiftRun {
       to: to.map((a) => (a === 'player' ? player.email : a)),
       cc: inject.cc,
       subject: this.fill(inject.subject),
-      body: this.fill(inject.body),
+      body,
       attachments: inject.attachments,
       headers: external
         ? {
@@ -288,4 +318,10 @@ export class ShiftRun {
     }
     ds.raiseAlert(rule, a, at)
   }
+}
+
+function hash(text: string): number {
+  let h = 0
+  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0
+  return h
 }

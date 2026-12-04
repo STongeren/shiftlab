@@ -18,6 +18,8 @@ export interface Roster {
   byChannel: Record<ChannelId, Colleague[]>
   l2: Colleague
   lead: Colleague
+  /** The analyst of the previous shift who wrote the handover and has gone home. */
+  outgoing: Colleague
   cert: Colleague
   noc: Colleague[]
   change: Colleague
@@ -58,6 +60,7 @@ export function buildRoster(world: World, seed: string): Roster {
   })
   const l2 = mk(analysts[0], 'SOC-analist L2', ['soc'], [7, 23], 'Jesse Mulder')
   const lead = mk(engineer, 'Shift lead', ['soc'], [7, 19], 'Iris Bakker')
+  const outgoing = mk(analysts[1], 'SOC-analist L1', ['soc'], [0, 0], 'Kim van Dijk')
   const cert = mk(certs[0], 'CERT-piket', ['cert'], [0, 24], 'Daan Visser')
   const noc = [
     mk(nocs[0], 'NOC-operator', ['noc', 'noc-change'], [0, 24], 'Ravi Jansen'),
@@ -81,7 +84,7 @@ export function buildRoster(world: World, seed: string): Roster {
     fraudedesk: fraud,
     servicedesk,
   }
-  return { all, byChannel, l2, lead, cert, noc, change, fraud, servicedesk }
+  return { all, byChannel, l2, lead, outgoing, cert, noc, change, fraud, servicedesk }
 }
 
 export interface PlannedReply {
@@ -264,7 +267,28 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
   }
 }
 
-/** A few lines of background chatter before and during the shift, so channels are not empty. */
+/** Which part of the day a shift is, and which shift handed over to it. */
+export function shiftPart(shiftStart: number): {
+  part: 'dag' | 'avond' | 'nacht'
+  previous: 'dagdienst' | 'avonddienst' | 'nachtdienst'
+} {
+  const hour = localParts(shiftStart).hour
+  if (hour >= 6 && hour < 14) return { part: 'dag', previous: 'nachtdienst' }
+  if (hour >= 14 && hour < 22) return { part: 'avond', previous: 'dagdienst' }
+  return { part: 'nacht', previous: 'avonddienst' }
+}
+
+function hhmm(ms: number): string {
+  const d = new Date(ms)
+  const { hour } = localParts(ms)
+  return `${String(hour).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+}
+
+/**
+ * A few lines of background chatter before and during the shift, so channels
+ * are not empty. What people say follows the part of the day: a morning has a
+ * busy servicedesk and a fraud desk starting up, a night has a skeleton crew.
+ */
 export function ambientChat(
   roster: Roster,
   seed: string,
@@ -277,52 +301,91 @@ export function ambientChat(
   const add = (at: number, channel: ChannelId, from: Colleague, text: string) =>
     out.push({ id: `amb-${n++}`, at, channel, from: from.name, me: false, text, action: null })
   const h = (x: number) => shiftStart + x * 60 * MINUTE
+  const { part, previous } = shiftPart(shiftStart)
+  const prev = previous[0].toUpperCase() + previous.slice(1)
+
   add(
-    h(-9.5),
+    h(-0.55),
     'soc',
-    roster.lead,
-    'Nachtdienst: wachtrij is bijgewerkt, twee Lows blijven open voor de ochtend. Zie overdrachtsmail.',
+    roster.outgoing,
+    `${prev} klaar: wachtrij bijgewerkt, de overdracht staat in het SOC-postvak. Ik ben weg.`,
   )
-  add(
-    h(-2),
-    'noc',
-    roster.noc[1],
-    `Backbone rustig. Link naar Groningen had om ${String(localParts(h(-2.4)).hour).padStart(2, '0')}:40 een flap, hersteld.`,
-  )
-  add(
-    h(-1.1),
-    'noc-change',
-    roster.change,
-    'Changevenster vannacht afgerond. Vandaag geen geplande changes op de core, wel CHG-26-1182 (firmware op accesslaag Rotterdam) tussen 13:00 en 15:00.',
-  )
-  add(h(-0.4), 'soc', roster.l2, 'Goedemorgen. Ik zit tot 16:00 op L2; roep maar.')
-  add(
-    h(0.6),
-    'servicedesk',
-    roster.servicedesk[0],
-    'Drukke ochtend: ongeveer 40 tickets open, meeste wachtwoordresets.',
-  )
-  add(
-    h(1.7),
-    'fraudedesk',
-    roster.fraud[1],
-    'Dagstart fraudedesk gedaan. Niets bijzonders uit de nacht.',
-  )
-  add(
-    h(3.2),
-    'noc',
-    roster.noc[0],
-    'Even ter info: SNMP-poller herstart om 10:10, verwacht geen impact.',
-  )
-  if (rng.chance(0.7))
-    add(h(4.4), 'soc', roster.lead, 'Lunch: ik ben er 12:30 tot 13:00 niet. L2 neemt waar.')
-  add(
-    h(5.8),
-    'servicedesk',
-    roster.servicedesk[1],
-    'Ter info: medewerker uit Rotterdam belde over een mail "die er raar uitzag". Doorgestuurd naar het SOC-postvak.',
-  )
-  return out.filter((m) => m.at < shiftEnd)
+
+  if (part === 'dag') {
+    add(
+      h(-2),
+      'noc',
+      roster.noc[1],
+      `Backbone rustig. Link naar Groningen had om ${hhmm(h(-2.4)).slice(0, 2)}:40 een flap, hersteld.`,
+    )
+    add(
+      h(-1.1),
+      'noc-change',
+      roster.change,
+      'Changevenster vannacht afgerond. Vandaag geen geplande changes op de core, wel CHG-26-1182 (firmware op accesslaag Rotterdam) tussen 13:00 en 15:00.',
+    )
+    add(h(-0.4), 'soc', roster.l2, 'Goedemorgen. Ik zit tot 16:00 op L2; roep maar.')
+    add(
+      h(0.6),
+      'servicedesk',
+      roster.servicedesk[0],
+      'Drukke ochtend: ongeveer 40 tickets open, meeste wachtwoordresets.',
+    )
+    add(
+      h(1.7),
+      'fraudedesk',
+      roster.fraud[1],
+      'Dagstart fraudedesk gedaan. Niets bijzonders uit de nacht.',
+    )
+    const snmp = h(3.2)
+    add(
+      snmp,
+      'noc',
+      roster.noc[0],
+      `Even ter info: SNMP-poller herstart om ${hhmm(snmp + 3 * MINUTE)}, verwacht geen impact.`,
+    )
+    const lunch = h(4.4)
+    const lh = localParts(lunch).hour
+    if (lh >= 11 && lh < 13 && rng.chance(0.7))
+      add(lunch, 'soc', roster.lead, 'Lunch: ik ben er 12:30 tot 13:00 niet. L2 neemt waar.')
+    add(
+      h(5.8),
+      'servicedesk',
+      roster.servicedesk[1],
+      'Ter info: medewerker uit Rotterdam belde over een mail "die er raar uitzag". Doorgestuurd naar het SOC-postvak.',
+    )
+  } else if (part === 'avond') {
+    add(h(-0.4), 'soc', roster.l2, 'Ik zit nog tot 23:00 op L2. Daarna piket via #cert-oncall.')
+    add(h(-1.5), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
+    add(
+      h(1.3),
+      'servicedesk',
+      roster.servicedesk[0],
+      'Servicedesk gaat om 18:00 naar avondbezetting; spoed via het piketnummer.',
+    )
+    add(
+      h(2.6),
+      'noc',
+      roster.noc[0],
+      'Monitoring: alarm op koeling in datacenter Groningen, technicus onderweg. Geen impact op diensten.',
+    )
+  } else {
+    add(
+      h(-0.4),
+      'soc',
+      roster.l2,
+      'Ik ben er nog even. Vanaf middernacht L2 op afroep: tag me in #soc als het moet.',
+    )
+    add(h(-1.5), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
+    if (rng.chance(0.6))
+      add(
+        h(1.6),
+        'noc',
+        roster.noc[0],
+        'Monitoring: alarm op koeling in datacenter Groningen, technicus onderweg. Geen impact op diensten.',
+      )
+  }
+  return out.filter((m) => m.at < shiftEnd).sort((a, b) => a.at - b.at)
 }
 
 export function describeAction(a: StructuredAction): string {

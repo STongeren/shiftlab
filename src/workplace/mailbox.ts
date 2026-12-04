@@ -4,7 +4,7 @@
 // (MP6); this file only produces the background.
 import { Rng, type World, MINUTE, HOUR, iso } from '../engine/generator'
 import type { Mail, MailKind } from './model'
-import type { Roster } from './colleagues'
+import { shiftPart, type Roster } from './colleagues'
 import type { IncidentView } from './incidents'
 
 const SOC = 'soc@noordkabel.example'
@@ -135,7 +135,13 @@ export function seedMailbox(
   const it = emp('IT')
   const reporter = emp('Sales')
   const reporter2 = emp('Finance')
-  const nightLead = roster.lead
+  const outgoing = roster.outgoing
+  const { previous } = shiftPart(shiftStart)
+  const mood = {
+    nachtdienst: 'Rustige nacht.',
+    dagdienst: 'Rustige dag.',
+    avonddienst: 'Rustige avond.',
+  }[previous]
   const open = openIncidents
     .filter((i) => i.status !== 'Closed')
     .slice(0, 6)
@@ -150,13 +156,13 @@ export function seedMailbox(
     makeMail({
       at: h(-0.6),
       kind: 'internal',
-      from: nightLead.upn,
-      fromName: nightLead.name,
-      cc: [roster.l2.upn],
-      subject: `Overdracht nachtdienst ${date}`,
+      from: outgoing.upn,
+      fromName: outgoing.name,
+      cc: [roster.lead.upn],
+      subject: `Overdracht ${previous} ${date}`,
       body: `Hoi,
 
-Rustige nacht. Wat open staat:
+${mood} Wat open staat:
 ${open || '- niets'}
 
 Verder: de DNS-tuning voor de scanner staat nog in het tuningticket (TUN-118). De regel "Excessive NXDOMAIN" gaat daar nog een paar keer op afgaan tot die exclusie erin zit.
@@ -164,7 +170,7 @@ Verder: de DNS-tuning voor de scanner staat nog in het tuningticket (TUN-118). D
 Koffieautomaat op 2 doet het weer.
 
 Groet,
-${nightLead.name}`,
+${outgoing.name}`,
       headers: { senderHost: 'MBX2-UTR.nk.example', senderIp: '10.20.7.41' },
     }),
     makeMail({
@@ -207,7 +213,7 @@ IT Infrastructuur`,
       subject: `FW: Vreemde mail over factuur (ticket SD-${rng.int(40000, 49999)})`,
       body: `Hoi SOC,
 
-Doorgestuurd op verzoek van ${reporter.displayName} (${reporter.department}). Hij vertrouwde het niet en heeft nergens op geklikt, zegt hij. Mail staat hieronder, originele headers in de bijlage.
+Doorgestuurd op verzoek van ${reporter.displayName} (${reporter.department}). De melder vertrouwde het niet en heeft nergens op geklikt. Mail staat hieronder, originele headers in de bijlage.
 
 Groet,
 ${roster.servicedesk[0].name}

@@ -48,7 +48,8 @@ function secEvent(host: Host, eventId: number, activity: string, extra: Row): Ro
 export const dienstB: Shift = {
   meta: {
     id: 'dienst-b',
-    name: 'Phishing en een jump host',
+    name: 'Donderdagochtend',
+    topic: 'Phishing op medewerkers en een inbraak op een jump host',
     telco: 'Noordkabel',
     day: 'do',
     startLocal: '08:00',
@@ -56,9 +57,8 @@ export const dienstB: Shift = {
     seeds: { prefix: 'phish', count: 20 },
     levels: ['0', '1', '2a', '2b'],
     density: 1,
-    briefing: `Donderdagochtend, 08:00 tot 12:00. Je begint de dagdienst; de wachtrij is rustig overgedragen.
-Drie weken geleden registreerde iemand noordkabel-servicedesk.example, met een eigen SPF en DKIM. Vanochtend stuurt dat domein veertig collega's een mail dat hun wachtwoord vandaag verloopt. Een paar klikken, een vult het wachtwoord in. Wat daarna gebeurt zie je in de logs; de volgorde doet ertoe.
-Je werk: de melding serieus nemen, de headers lezen, uitzoeken wie klikte en wie daarna inlogde, de blast radius bepalen samen met CERT, en isolatie en resets via de juiste desk aanvragen in plaats van zelf de stekker eruit te trekken.
+    briefing: `Donderdagochtend, 08:00 tot 12:00. Je begint de dagdienst en neemt de wachtrij over van de nachtdienst; de overdracht staat in het SOC-postvak.
+Je werk: de wachtrij bijhouden, meldingen van collega's en de servicedesk serieus nemen, en wat echt is via de juiste desk laten afhandelen. Niet alles wat rood is, is een incident, en niet elk incident begint in de SIEM.
 
 De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier keer, op niveau 2 zes keer. Logs tonen UTC, de klok rechtsboven Amsterdam. In de winter is dat UTC plus een uur.`,
   },
@@ -615,8 +615,8 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       callerRole: 'medewerker',
       incident: 'jumphost',
       transcript: [
-        'Belt de servicedesk: kreeg een mail dat haar wachtwoord vandaag zou verlopen.',
-        'Heeft op de link geklikt en haar wachtwoord ingevuld; daarna vroeg de app een paar keer om goedkeuring.',
+        'Belt de servicedesk: kreeg vanochtend een mail dat het wachtwoord vandaag zou verlopen.',
+        'Heeft op de link geklikt en het wachtwoord ingevuld; daarna vroeg de app een paar keer om goedkeuring.',
         'Heeft uiteindelijk op "ja" getikt om er vanaf te zijn.',
         'Twijfelt nu of dat wel klopte en meldt het.',
       ],
@@ -628,7 +628,37 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       channel: 'servicedesk',
       from: { role: 'servicedesk' },
       incident: 'jumphost',
-      text: 'Melding doorgezet naar het SOC: {victimName} heeft op een wachtwoordmail geklikt en het ingevuld. Ticket staat open.',
+      text: 'Melding doorgezet naar het SOC: {victimName} heeft op een wachtwoordmail geklikt en het ingevuld. Ticket staat open; de mail is met de knop Phishing melden naar het SOC-postvak gegaan.',
+    },
+    {
+      id: 'reported-mail',
+      kind: 'mail',
+      atMin: 69,
+      incident: 'jumphost',
+      mailKind: 'user-report',
+      from: { name: '{victimName}', upn: '{victim}' },
+      subject: 'Gemeld als phishing: Actie vereist: je wachtwoord verloopt vandaag',
+      body: 'Dit bericht is door de gebruiker gemeld met Phishing melden. Het originele bericht met de headers staat hieronder.',
+      attachments: [{ name: 'original.eml', size: '14 kB' }],
+      forwarded: {
+        from: {
+          address: `it-support@${LOOKALIKE}`,
+          name: 'Noordkabel IT Service',
+          ip: C2_IP,
+          host: `mail.${LOOKALIKE}`,
+        },
+        to: '{victim}',
+        atMin: 14,
+        subject: 'Actie vereist: je wachtwoord verloopt vandaag',
+        body: `Beste collega,
+
+Je wachtwoord voor het Noordkabel-netwerk verloopt vandaag om 17:00. Verleng het via de link hieronder om te voorkomen dat je geen toegang meer hebt tot mail, VPN en Teams.
+
+https://${LOOKALIKE}/portal/login?u={victimSam}
+
+Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
+        auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass' },
+      },
     },
     {
       id: 'idp-alert',
@@ -731,7 +761,7 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
     {
       id: 'read-headers',
       label: 'De phishingmail en de headers lezen',
-      match: { kind: 'mail.open' },
+      match: { kind: 'mail.open', text: 'wachtwoord verloopt' },
       incident: 'jumphost',
       weight: 1,
       why: 'SPF, DKIM en DMARC staan op pass, maar voor het lookalike-domein, niet voor noordkabel.example. Dat is de les: alignment, niet alleen pass.',

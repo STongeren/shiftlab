@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest'
-import { HOUR } from '../src/engine/generator'
+import { HOUR, buildWorld } from '../src/engine/generator'
 import { runQuery } from '../src/engine/kql'
 import { LEVELS, SHIFTS, injectsFor, validateShift, type LevelId } from '../src/shifts'
 import { dienstB } from '../src/shifts/dienst-b'
@@ -8,6 +8,8 @@ import { useWorkplace } from '../src/workplace/store'
 import { deriveState } from '../src/engine/state'
 import { grade } from '../src/engine/grader'
 import { currentIncidents } from '../src/workplace/incidents'
+import { ambientChat, buildRoster, shiftPart } from '../src/workplace/colleagues'
+import { expectedFor } from '../src/shifts/format'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 // Thursday 10 December 2026, 08:00 Amsterdam = 07:00 UTC
@@ -116,4 +118,75 @@ describe('dienst B', () => {
     expect(g.correctness.score).toBe(0)
     expect(g.notifications.score).toBe(10)
   })
+
+  it('does not give the answer away before the debrief', () => {
+    const shown = `${dienstB.meta.name} ${dienstB.meta.briefing}`.toLowerCase()
+    for (const word of ['phishing', 'jump host', 'servicedesk.example', 'wachtwoord in', 'mfa'])
+      expect(shown).not.toContain(word)
+    expect(dienstB.meta.topic).toMatch(/jump host/)
+  })
+
+  it('the reported mail reaches the SOC mailbox with the original headers', () => {
+    const s = session('1')
+    useWorkplace.getState().start(s)
+    s.clock.set(START + 75 * 60_000)
+    useWorkplace.getState().tick(s.clock.state())
+    const mail = useWorkplace
+      .getState()
+      .mails.find((m) => m.subject.includes('wachtwoord verloopt'))
+    expect(mail).toBeTruthy()
+    expect(mail!.body).toContain('header.from=noordkabel-servicedesk.example')
+    expect(mail!.body).toContain('dmarc=pass')
+    // the reporter is this seed's victim, not a hard-coded name
+    expect(mail!.fromName).not.toContain('{')
+    // reading the handover does not count as reading the phishing headers
+    const read = expectedFor(dienstB, '1').find((e) => e.id === 'read-headers')!
+    expect(read.match.text).toBeTruthy()
+    expect('Mail geopend: Overdracht nachtdienst'.toLowerCase()).not.toContain(
+      read.match.text!.toLowerCase(),
+    )
+  })
+
+  it('one phishing campaign is one incident, not one per recipient', () => {
+    const s = session('1')
+    const now = START + 2 * HOUR
+    const incs = currentIncidents(s.dataset, now).filter((i) =>
+      i.title.startsWith('Phishing email delivered'),
+    )
+    expect(incs.length).toBe(1)
+    const alert = runQuery(
+      'SecurityAlert | where AlertName == "Phishing email delivered to inbox" | project Entities',
+      { dataset: s.dataset, now, timeRange: { from: START - HOUR, to: now } },
+    ).rows[0]
+    const ents = JSON.parse(String(alert.Entities)) as { $id: string; Type: string }[]
+    expect(ents.filter((e) => e.Type === 'mailbox').length).toBeGreaterThanOrEqual(3)
+    expect(new Set(ents.map((e) => e.$id)).size).toBe(ents.length)
+  })
 })
+
+describe('background chatter follows the part of the day', () => {
+  const world = buildWorldSmall()
+  const roster = buildRoster(world, 'x')
+  it('a morning shift hears from the night shift and says good morning', () => {
+    expect(shiftPart(START).previous).toBe('nachtdienst')
+    const text = ambientChat(roster, 'x', START, START + 4 * HOUR)
+      .map((m) => m.text)
+      .join(' ')
+    expect(text).toContain('Nachtdienst klaar')
+    expect(text).toContain('Goedemorgen')
+  })
+  it('a night shift does not', () => {
+    const night = Date.UTC(2026, 11, 8, 22, 0) // 23:00 Amsterdam
+    expect(shiftPart(night).previous).toBe('avonddienst')
+    const msgs = ambientChat(roster, 'x', night, night + 3 * HOUR)
+    const text = msgs.map((m) => m.text).join(' ')
+    expect(text).not.toMatch(/Goedemorgen|ochtend|Lunch/)
+    expect(text).toContain('Avonddienst klaar')
+    // nothing from the previous shift is posted in the middle of the day
+    for (const m of msgs) expect(m.at).toBeGreaterThan(night - 3 * HOUR)
+  })
+})
+
+function buildWorldSmall() {
+  return buildWorld('phish-01', { employees: 120, customers: 300 })
+}

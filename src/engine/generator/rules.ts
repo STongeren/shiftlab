@@ -431,24 +431,33 @@ SecurityEvent
       const rows = v
         .rows('EmailEvents', v.hourStart, v.hourEnd)
         .filter((r) => String(r.ThreatTypes).includes('Phish') && r.DeliveryAction === 'Delivered')
-      return rows.map((r) => ({
-        table: 'EmailEvents',
-        compromisedEntity: r.RecipientEmailAddress as string,
-        entities: [
-          mailbox(r.RecipientEmailAddress as string),
-          account(r.RecipientEmailAddress as string),
-          ip(r.SenderIPv4 as string),
-          {
-            $id: '8',
-            Type: 'mailmessage',
-            NetworkMessageId: r.NetworkMessageId,
-            Subject: r.Subject,
-            Sender: r.SenderFromAddress,
-          },
-        ],
-        startTime: r.TimeGenerated as number,
-        endTime: r.TimeGenerated as number,
-      }))
+      // Defender for Office bundles a campaign: one alert per sender and
+      // subject, with every recipient as a mailbox entity.
+      return [...groupBy(rows, (r) => `${r.SenderFromAddress}|${r.Subject}`).values()].map(
+        (list) => {
+          const first = list[0]
+          const recipients = [...new Set(list.map((r) => r.RecipientEmailAddress as string))]
+          return {
+            table: 'EmailEvents',
+            compromisedEntity: first.SenderFromAddress as string,
+            entities: [
+              ...recipients.map((upn) => mailbox(upn)),
+              ip(first.SenderIPv4 as string),
+              {
+                $id: '8',
+                Type: 'mailmessage',
+                NetworkMessageId: first.NetworkMessageId,
+                Subject: first.Subject,
+                Sender: first.SenderFromAddress,
+                Recipients: recipients.length,
+              },
+            ],
+            startTime: Math.min(...list.map((r) => r.TimeGenerated as number)),
+            endTime: Math.max(...list.map((r) => r.TimeGenerated as number)),
+            count: list.length,
+          }
+        },
+      )
     },
   },
   {

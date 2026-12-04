@@ -34,3 +34,4 @@ Gemaakt op 1440x900 met seed `docs-screens-1`, speler "Sam Testing", dienst dins
 | 23-trainer-tweede-scherm.jpg | tweede scherm (#trainer): klok, pauze, inject, notitie, journaal                   |
 | 24-dienst-b.jpg              | dienst B op niveau 2a: de dagdienst draait, de wachtrij vult zich                  |
 | 25-toetsenbordfocus.jpg      | toetsenbordfocus: de accentring op het bedieningselement dat focus heeft           |
+| 26-gemelde-phishing.jpg      | dienst B: de gemelde mail met de originele headers, alignment leesbaar              |

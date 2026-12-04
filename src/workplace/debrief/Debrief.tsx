@@ -74,8 +74,9 @@ export function Debrief() {
       <div className="h">
         <h1>Debrief</h1>
         <span className="sub">
-          {run.shift.meta.name}, niveau {run.level}, seed {session.options.seed},{' '}
-          {session.player.name}, {localDate(start)}
+          {run.shift.meta.name}
+          {run.shift.meta.topic ? ` (${run.shift.meta.topic})` : ''}, niveau {run.level}, seed{' '}
+          {session.options.seed}, {session.player.name}, {localDate(start)}
         </span>
         <span className="grow" />
         <button className="btn" onClick={close}>

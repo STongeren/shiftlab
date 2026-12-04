@@ -573,7 +573,7 @@ export const networkSource: Source = {
     const sessions = r.poisson(ctx.world.workstations.length * 4 * act * ctx.density)
     for (let i = 0; i < sessions; i++) {
       const ws = r.pick(ctx.world.workstations)
-      const user = ctx.world.employees.find((e) => e.id === ws.owner) ?? null
+      const user = (ws.owner ? ctx.world.employeeById.get(ws.owner) : undefined) ?? null
       const dom = r.weighted(COMMON_DOMAINS)
       const t = ctx.hourStart + r.int(0, 3599_000)
       emitWeb(ctx, t, ws, ws.ip, user, { domain: dom, queryType: r.chance(0.12) ? 'AAAA' : 'A' })

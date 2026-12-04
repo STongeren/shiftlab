@@ -559,7 +559,14 @@ export class Dataset {
       Description: a.description ?? rule.description,
       DisplayName: rule.name,
       // Sentinel stores Entities and ExtendedProperties as JSON text; analysts open them with todynamic().
-      Entities: JSON.stringify(a.entities.map((e, i) => ({ $id: String(i + 2), ...e }))),
+      Entities: JSON.stringify(
+        a.entities.map((e, i) =>
+          Object.fromEntries([
+            ['$id', String(i + 2)],
+            ...Object.entries(e).filter(([k]) => k !== '$id'),
+          ]),
+        ),
+      ),
       ExtendedProperties: JSON.stringify({
         Query: rule.query,
         'Query Period': '01:00:00',

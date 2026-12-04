@@ -136,8 +136,10 @@ export function TrainerPanel() {
       <div className="h">
         <h1>Trainer</h1>
         <span className="sub">
-          {run ? `${run.shift.meta.name}, niveau ${run.level}` : 'geen dienst'}, seed{' '}
-          {session.options.seed}, {st.journal.filter((a) => a.kind !== 'window.open').length}{' '}
+          {run
+            ? `${run.shift.meta.name}${run.shift.meta.topic ? ` (${run.shift.meta.topic})` : ''}, niveau ${run.level}`
+            : 'geen dienst'}
+          , seed {session.options.seed}, {st.journal.filter((a) => a.kind !== 'window.open').length}{' '}
           handelingen
         </span>
         <span className="grow" />

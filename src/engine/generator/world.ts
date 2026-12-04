@@ -113,6 +113,7 @@ export interface World {
   seed: string
   employees: Employee[]
   employeeByUpn: Map<string, Employee>
+  employeeById: Map<string, Employee>
   hosts: Host[]
   hostByName: Map<string, Host>
   workstations: Host[]
@@ -164,6 +165,7 @@ export function buildWorld(
     seed,
     employees,
     employeeByUpn: new Map(employees.map((e) => [e.upn, e])),
+    employeeById: new Map(employees.map((e) => [e.id, e])),
     hosts,
     hostByName: new Map(hosts.map((h) => [h.name, h])),
     workstations: hosts.filter((h) => h.role === 'workstation'),

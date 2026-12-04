@@ -238,7 +238,10 @@ export function Workplace() {
             ))}
           </span>
           <span>
-            {journal.filter((a) => a.kind !== 'window.open').length} handelingen in het journaal
+            {(() => {
+              const n = journal.filter((a) => a.kind !== 'window.open').length
+              return `${n} ${n === 1 ? 'handeling' : 'handelingen'} in het journaal`
+            })()}
           </span>
           <span className="grow" />
           <button className="btn sm" onClick={() => open('trainer')}>
