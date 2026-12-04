@@ -14,7 +14,8 @@ import {
 } from '../src/shifts'
 import { rustigeNacht } from '../src/shifts/rustige-nacht'
 import { gradeFields } from '../src/engine/grader'
-import { withNumbers } from '../src/workplace/debrief/grade'
+import { withRunFacts } from '../src/workplace/debrief/grade'
+import { focusedOpen, parseEntities } from '../src/workplace/incidents'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 
@@ -175,7 +176,7 @@ describe('Rustige nacht in the workplace', () => {
     const phone = useWorkplace.getState().messages.find((m) => m.id === 'inj-vpn-call')!
     expect(phone.channel).toBe('servicedesk')
     expect(phone.from).toBe(s.roster.servicedesk[0].name)
-    expect(phone.text).toContain('Annemiek Peeters')
+    expect(phone.text).toContain(s.run!.cast.vpnCallerName)
     expect(phone.text).toContain('wachtwoord')
     at(42)
     const mail = useWorkplace.getState().mails.find((m) => m.subject.startsWith('CHG-26-1190'))!
@@ -201,7 +202,7 @@ describe('Rustige nacht in the workplace', () => {
       text: '',
     })
     const pending = useWorkplace.getState().pendingChat
-    const reply = pending.find((p) => p.message.text.includes('CHG-26-1190 (proxy-herstart'))
+    const reply = pending.find((p) => p.message.text.includes('CHG-26-1190, de proxy-herstart'))
     expect(reply).toBeTruthy()
     expect(reply!.due).toBe(START + 56 * MINUTE)
   })
@@ -344,10 +345,17 @@ describe('the senior examples', () => {
     const incidents = [
       { number: 12289, title: 'Unfamiliar sign-in properties' },
       { number: 12287, title: 'Uncommon process on domain controller' },
+      {
+        number: 10805,
+        title: 'Privileged account logon outside office hours',
+        first: Date.UTC(2026, 11, 8, 23, 12),
+        accounts: ['adm-gerrit.nguyen@nk.example'],
+      },
+      { number: 10802, title: 'Excessive NXDOMAIN from single host' },
     ]
     for (const shift of SHIFTS) {
       const fields = Object.fromEntries(
-        shift.rubric.map((r) => [r.field, withNumbers(r.senior, incidents)]),
+        shift.rubric.map((r) => [r.field, withRunFacts(r.senior, incidents)]),
       )
       const failed = gradeFields(shift.rubric, fields)
         .filter((f) => !f.ok)
@@ -360,5 +368,40 @@ describe('the senior examples', () => {
         )
       expect(failed).toEqual([])
     }
+  })
+})
+
+describe('entities in a chip', () => {
+  it('a process shows its command line, never raw JSON', () => {
+    const alert = {
+      Entities: JSON.stringify([
+        {
+          $id: '4',
+          Type: 'process',
+          CommandLine: 'net group "Domain Admins" /domain',
+          ImageFile: { Type: 'file', Name: 'net.exe', Directory: 'C:\\Windows\\System32' },
+        },
+        { $id: '5', Type: 'registry-key', Key: 'HKLM\\Software' },
+      ]),
+    }
+    const [proc, other] = parseEntities(alert)
+    expect(proc.value).toBe('net group "Domain Admins" /domain')
+    expect(other.value).toBe('HKLM\\Software')
+    expect(other.label).toBe('Registersleutel')
+  })
+})
+
+describe('forms start on the incident on screen', () => {
+  const list = [
+    { number: 7, status: 'Active' as const },
+    { number: 8, status: 'Closed' as const },
+  ]
+  it('uses the focused incident while it is open', () => {
+    expect(focusedOpen(7, list)).toBe(7)
+  })
+  it('falls back to no incident when nothing or a closed one is focused', () => {
+    expect(focusedOpen(null, list)).toBe('')
+    expect(focusedOpen(8, list)).toBe('')
+    expect(focusedOpen(99, list)).toBe('')
   })
 })

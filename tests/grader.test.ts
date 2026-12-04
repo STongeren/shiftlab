@@ -222,6 +222,33 @@ describe('grader', () => {
     expect(sla?.ok).toBe(true)
   })
 
+  it('an incident that arrives after the handover belongs to the next shift', () => {
+    const late = {
+      number: 10850,
+      title: 'Account locked out',
+      severity: 'Informational',
+      createdTime: START + 175 * MINUTE,
+      ownedBefore: false,
+    }
+    const g = grade({
+      shift: rustigeNacht,
+      level: '1',
+      shiftStart: START,
+      shiftEnd: END,
+      now: END,
+      journal: goodNight(),
+      state: deriveState(goodNight()),
+      fields: {},
+      notifications: {
+        cbwEarly: { submittedAt: null, awareAt: null },
+        cbw72: { submittedAt: null },
+        avg: { submittedAt: null, awareAt: null },
+      },
+      incidents: [...incidents, late],
+    })
+    expect(g.speed.items.some((s) => s.incident === 10850)).toBe(false)
+  })
+
   it('two actions on a paused clock keep their journal order', () => {
     // read the handover and close in the same simulated minute, in that order
     const j = goodNight().map((a) =>

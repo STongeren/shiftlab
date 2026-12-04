@@ -211,8 +211,10 @@ export function grade(input: GradeInput): Grade {
       (a) =>
         (a.kind === 'incident.assign' || a.kind === 'incident.close') && a.detail?.incident === n,
     )?.at ?? null
+  // what arrives after the handover belongs to the next shift
+  const handedOverAt = journal.find((a) => a.kind === 'handover.submit')?.at ?? Infinity
   const slaItems: SlaResult[] = input.incidents
-    .filter((i) => !i.ownedBefore)
+    .filter((i) => !i.ownedBefore && i.createdTime <= handedOverAt)
     .map((i) => ({ i, due: i.createdTime + (TRIAGE_SLA[i.severity] ?? TRIAGE_SLA.Low) }))
     .filter(({ due }) => due >= input.shiftStart)
     // an inherited incident gets at least the first quarter of the shift: read the handover first

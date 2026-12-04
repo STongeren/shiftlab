@@ -85,7 +85,10 @@ export function entitySummary(ds: Dataset, ref: EntityRef, now: number): EntityS
         ['Apparaat', employee.deviceName],
         ['MFA', employee.mfaMethods.join(', ') || 'geen'],
         ['Admin-account', employee.adminAccount ?? 'geen'],
-        ['Wachtwoord gewijzigd', new Date(employee.lastPasswordChange).toISOString().slice(0, 10)],
+        [
+          'Wachtwoord gewijzigd',
+          `${new Date(employee.lastPasswordChange).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+        ],
         ['VPN-gebruiker', employee.usesVpn ? 'ja' : 'nee'],
       )
     } else if (w.serviceAccounts.includes(sam)) {

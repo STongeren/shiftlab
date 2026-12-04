@@ -109,14 +109,14 @@ export function Incidents() {
           { key: 'tactics', title: 'Tactics', width: 150, render: (r) => r.tactics.join(', ') },
           {
             key: 'first',
-            title: 'First activity',
+            title: 'First activity (UTC)',
             width: 150,
             render: (r) => <Utc ms={r.first} />,
             sort: (a, b) => a.first - b.first,
           },
           {
             key: 'last',
-            title: 'Last activity',
+            title: 'Last activity (UTC)',
             width: 150,
             render: (r) => <Utc ms={r.last} />,
             sort: (a, b) => a.last - b.last,
@@ -285,10 +285,10 @@ function Detail({ inc, onClose }: { inc: IncidentView; onClose: () => void }) {
                 ],
                 ['Tactics', inc.tactics.join(', ') || '-'],
                 ['Techniques', inc.techniques.join(', ') || '-'],
-                ['First activity', <Utc ms={inc.first} />],
-                ['Last activity', <Utc ms={inc.last} />],
-                ['Created', <Utc ms={inc.created} />],
-                ['Last modified', <Utc ms={inc.modified} />],
+                ['First activity (UTC)', <Utc ms={inc.first} />],
+                ['Last activity (UTC)', <Utc ms={inc.last} />],
+                ['Created (UTC)', <Utc ms={inc.created} />],
+                ['Last modified (UTC)', <Utc ms={inc.modified} />],
                 ['Incident ID', <span className="mono small">{inc.id}</span>],
                 ['Product', 'Azure Sentinel'],
               ]}
@@ -305,7 +305,7 @@ function Detail({ inc, onClose }: { inc: IncidentView; onClose: () => void }) {
                   ['Classification', inc.classification],
                   ['Reason', inc.reason],
                   ['Comment', inc.comment],
-                  ['Closed', <Utc ms={inc.closed ?? 0} />],
+                  ['Closed (UTC)', <Utc ms={inc.closed ?? 0} />],
                 ]}
                 wrap
               />
@@ -563,7 +563,7 @@ function CloseForm({ inc }: { inc: IncidentView }) {
             ['Classification', inc.classification],
             ['Reason', inc.reason],
             ['Comment', inc.comment],
-            ['Closed', <Utc ms={inc.closed ?? 0} />],
+            ['Closed (UTC)', <Utc ms={inc.closed ?? 0} />],
             ['By', inc.ownerUpn || '-'],
           ]}
           wrap

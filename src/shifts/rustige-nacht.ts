@@ -1,7 +1,29 @@
 // "Rustige nacht": a night shift with noise and no incident. Level 0 is the
 // guided tour, level 1 the same night as a real L1 shift: assign, triage,
 // close with a reason, hand over. Everything that happens is background.
-import type { Shift } from './format'
+import { MINUTE, network, signin, type Employee, type Row } from '../engine/generator'
+import type { ScriptCtx, Shift } from './format'
+
+/** A VPN attempt by the caller: the gateway row and the Entra sign-in behind the SAML step. */
+function vpnAttempt(c: ScriptCtx, e: Employee, t: number, ok: boolean): void {
+  const ctx = c.ctx(ok ? 'vpn-ok' : 'vpn-fail', t)
+  network.emitVpn(ctx, t, {
+    user: e,
+    publicIp: e.homeIp,
+    assignedIp: c.world.ip.vpnPool[c.rng.int(0, c.world.ip.vpnPool.length - 1)],
+    result: ok ? 'success' : 'failure',
+  })
+  const row: Row = signin.signinRow(ctx, e, {
+    ip: e.homeIp,
+    resultType: ok ? '0' : '50126',
+    mfaPassed: ok,
+    networkType: null,
+    at: t + 2000,
+  })
+  row.AppDisplayName = 'Noordkabel VPN'
+  row.ResourceDisplayName = 'Noordkabel VPN'
+  ctx.emit('SigninLogs', t + 2000, row)
+}
 
 export const rustigeNacht: Shift = {
   meta: {
@@ -21,6 +43,17 @@ Je werk is het werk van elke nacht: wachtrij bijhouden, elke sluiting met classi
 De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 1 vier keer. Een SLA van 60 minuten is dus een kwartier van jouw tijd. Logs tonen UTC, de klok rechtsboven Amsterdam.`,
   },
 
+  cast(world, rng) {
+    // The caller with the VPN trouble: someone who works from home over the VPN.
+    const pool = world.employees.filter((e) => e.usesVpn && !e.isAdmin && e.department === 'Sales')
+    const e = rng.pick(pool.length ? pool : world.employees.filter((x) => x.usesVpn))
+    return {
+      vpnCaller: e.upn,
+      vpnCallerName: e.displayName,
+      vpnCallerRole: `${e.role}, ${e.department}, ${e.site === 'Thuis' ? 'thuiswerker' : e.site}`,
+    }
+  },
+
   incidents: [],
 
   decoys: [
@@ -34,7 +67,7 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 
       id: 'night-admin',
       title: 'Privileged account logon outside office hours',
       explanation:
-        'Een beheerder met piket herstart een service via de jump host. De change staat in #noc-change en in de mail van het NOC.',
+        'Een beheerder met wachtdienst herstart een service via de jump host. De change CHG-26-1188 staat in ServiceDesk_CL en het NOC bevestigt hem op navraag. Andere nachtelijke beheerderslogons horen bij een storingsticket (INC-) van de wachtdienst, ook in ServiceDesk_CL.',
     },
     {
       id: 'backup-run',
@@ -45,6 +78,22 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 
   ],
 
   injects: [
+    // The caller's trail: the password changed in the afternoon, the VPN on the
+    // laptop still has the old one cached, so 50126 from the home address until
+    // the servicedesk reset just before 00:00.
+    {
+      id: 'vpn-caller-trail',
+      kind: 'script',
+      atMin: -40,
+      run(c) {
+        const e = c.world.employeeByUpn.get(c.cast.vpnCaller)
+        if (!e) return
+        e.lastPasswordChange = c.shiftStart - 7 * 60 * MINUTE + c.rng.int(0, 40) * MINUTE
+        for (const min of [-38, -31, -22, -14, -6, 3, 11, 19, 24])
+          vpnAttempt(c, e, c.shiftStart + min * MINUTE + c.rng.int(0, 50_000), false)
+        vpnAttempt(c, e, c.shiftStart + 55 * MINUTE + c.rng.int(0, 60_000), true)
+      },
+    },
     {
       id: 'cert-piket',
       kind: 'chat',
@@ -65,11 +114,11 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 
       id: 'vpn-call',
       kind: 'phone',
       atMin: 27,
-      caller: 'Annemiek Peeters',
-      callerRole: 'accountmanager Sales, Rotterdam',
+      caller: '{vpnCallerName}',
+      callerRole: '{vpnCallerRole}',
       transcript: [
         'Belt vanuit huis, VPN wil niet verbinden sinds een uur.',
-        'Heeft vanmiddag haar wachtwoord gewijzigd; de laptop vroeg er twee keer om.',
+        'Heeft vanmiddag het wachtwoord gewijzigd; de laptop vroeg er twee keer om.',
         'Vraagt of het SOC haar account geblokkeerd heeft.',
         'Servicedesk heeft een wachtwoordreset aangeboden; zij wil eerst weten of er iets mis is.',
         'Terugbelnummer staat in het servicedeskticket.',
@@ -97,7 +146,7 @@ Change management`,
       atMin: 58,
       channel: 'servicedesk',
       from: { role: 'servicedesk' },
-      text: 'Mevrouw Peeters heeft de reset gedaan en kan weer op de VPN. Ticket SD-26-4471 gesloten, tenzij jullie nog iets zien.',
+      text: '{vpnCallerName} heeft de reset gedaan en kan weer op de VPN. Ticket SD-26-4471 gesloten, tenzij jullie nog iets zien.',
     },
     {
       id: 'fraud-night',
@@ -138,7 +187,7 @@ NOC`,
       to: 'noc',
       request: 'change',
       delayMin: 6,
-      text: 'Changes van vannacht: alleen CHG-26-1190 (proxy-herstart 01:30). Verder geen geplande of ongeplande changes op de core of de accesslaag.',
+      text: 'Changes van vannacht: CHG-26-1188, een service-herstart door de wachtdienst via JMP-01, en CHG-26-1190, de proxy-herstart om 01:30. Verder geen geplande of ongeplande changes op de core of de accesslaag.',
     },
   ],
 
@@ -237,12 +286,13 @@ NOC`,
           forms: [
             '[a-z]+\\.[a-z]+@noordkabel\\.example',
             '\\b(WS|SRV|JMP|DC|FS|SQL)-[A-Z0-9]+\\b',
-            '\\badm_[a-z]+',
+            '\\badm-[a-z.]+',
           ],
           why: 'Zonder entiteit kan niemand het ticket koppelen aan de logs.',
         },
       ],
-      senior: 'adm_rvries (beheerder piket, IT Utrecht), via JMP-01. Geen klant betrokken.',
+      senior:
+        '{account:Privileged account} (beheerder met wachtdienst, IT), via JMP-01. Geen klant betrokken.',
     },
     {
       field: 'ticket.what',
@@ -260,7 +310,7 @@ NOC`,
         },
       ],
       senior:
-        'NK-003 Privileged account logon outside office hours op JMP-01. Verwacht: piket-beheerder met change CHG-26-1190 (#noc-change 23:50). BenignPositive, SuspiciousButExpected.',
+        'NK-003 Privileged account logon outside office hours via de jump host. Verwacht: beheerder met wachtdienst, met een change (CHG-26-1188) of storingsticket (INC-) in ServiceDesk_CL, bevestigd door het NOC. BenignPositive, SuspiciousButExpected.',
     },
     {
       field: 'ticket.when',
@@ -275,7 +325,7 @@ NOC`,
           why: 'Logs staan in UTC, de klok in Amsterdam. Zeg welke.',
         },
       ],
-      senior: '2026-12-09 00:12 UTC (01:12 lokaal), eerste logon; laatste activiteit 00:31 UTC.',
+      senior: 'Eerste logon {first:Privileged account}; de sessie duurt ruim tien minuten.',
     },
     {
       field: 'ticket.where',
@@ -296,7 +346,7 @@ NOC`,
         },
       ],
       senior:
-        'SecurityEvent 4624 LogonType 10 op JMP-01, bron-IP uit de VPN-pool; SigninLogs toont de VPN-aanmelding 4 minuten eerder.',
+        'SecurityEvent 4624 LogonType 10 op JMP-01, bron-IP uit de VPN-pool; CommonSecurityLog (GlobalProtect) toont de VPN-aanmelding 4 minuten eerder, ServiceDesk_CL de change.',
     },
     {
       field: 'ticket.nextStep',
@@ -331,7 +381,7 @@ NOC`,
         },
       ],
       senior:
-        '13167 en 13146 (NXDOMAIN, scanner, TUN-118) blijven open tot de exclusie erin zit. Verder niets.',
+        'Incident {nr:NXDOMAIN} (NXDOMAIN, scanner, TUN-118) blijft open tot de exclusie erin zit. Verder niets.',
     },
     {
       field: 'handover.done',
@@ -339,12 +389,12 @@ NOC`,
       elements: [
         {
           name: 'wat gesloten of nagekeken is',
-          forms: ['gesloten', 'nagekeken', 'bevestigd', 'benign', 'ruis', 'VPN', 'Peeters'],
+          forms: ['gesloten', 'nagekeken', 'bevestigd', 'benign', 'ruis', 'VPN', 'beller'],
           why: 'Anders doet de volgende het opnieuw.',
         },
       ],
       senior:
-        '13168 gesloten als BenignPositive (piket-beheerder, change). VPN-beller Peeters nagekeken: eigen wachtwoordwijziging, servicedesk heeft gereset.',
+        'Incident {nr:Privileged account} gesloten als BenignPositive (beheerder met wachtdienst, ticket in ServiceDesk_CL). VPN-beller {vpnCallerName} nagekeken: eigen wachtwoordwijziging, servicedesk heeft gereset.',
     },
     {
       field: 'handover.pending',
@@ -395,11 +445,11 @@ NOC`,
       {
         id: 'no-check',
         when: { missed: ['check-vpn-call'] },
-        text: 'Mevrouw Peeters krijgt een reset zonder dat iemand keek. Vannacht was het haar eigen wijziging. De nacht dat het niet zo is, is dit de ingang.',
+        text: '{vpnCallerName} krijgt een reset zonder dat iemand keek. Vannacht was het de eigen wijziging. De nacht dat het niet zo is, is dit de ingang.',
       },
     ],
     doubt:
-      'Of de VPN-beller een ticket waard was. Een ervaren analist kijkt twee minuten in SigninLogs, ziet de wachtwoordwijziging en de 50126-rijen vanaf haar thuisadres, en laat het daarbij. Een ticket is niet fout; het is wel meer dan nodig.',
+      'Of de VPN-beller een ticket waard was. Een ervaren analist kijkt twee minuten in SigninLogs, ziet de 50126-rijen voor de VPN vanaf het thuisadres, op de entiteitspagina de wachtwoordwijziging van vanmiddag, en na de reset een geslaagde aanmelding vanaf hetzelfde adres. Daar blijft het bij. Een ticket is niet fout; het is wel meer dan nodig.',
     slow: [
       'De exclusie voor de scanner in de NXDOMAIN-regel: in het echt twee tot drie weken, langs detection engineering en een change.',
       'Een rapport over wie er vannacht via de jump host inlogde en waarom: een dag, omdat de change-administratie en de logs uit twee werelden komen.',

@@ -180,7 +180,7 @@ export class ShiftRun {
   /** The answer a shift prescribes for a request, if any. */
   replyFor(to: 'fraud' | 'noc', request: string, target: string): ReplyInject | null {
     const t = target.replace(/\s+/g, '').toLowerCase()
-    return (
+    const hit =
       this.replies.find(
         (r) =>
           r.to === to &&
@@ -190,7 +190,8 @@ export class ShiftRun {
             // a host may be asked for by its FQDN: jmp-01.nk.example
             t.startsWith(`${r.target.replace(/\s+/g, '').toLowerCase()}.`)),
       ) ?? null
-    )
+    // the answer names this seed's people, like every other text of the shift
+    return hit ? { ...hit, text: this.fill(hit.text) } : null
   }
 
   get tourSteps(): TourStep[] {

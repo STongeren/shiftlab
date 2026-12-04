@@ -41,7 +41,7 @@ export const LEVELS: Record<LevelId, LevelSpec> = {
     tour: true,
     reserved: false,
     description:
-      'Alle vensters, geen incident. Een opdracht per venster en een werkende query per tabel.',
+      'Stap voor stap langs de vensters en de belangrijkste tabellen. De klok loopt langzamer.',
   },
   '1': {
     id: '1',

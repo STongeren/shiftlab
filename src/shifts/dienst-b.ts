@@ -647,7 +647,8 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       text: 'Geen change op JMP-01 vandaag of gisteren. Een nieuwe service of geplande taak daarop is niet van ons.',
     },
 
-    // Colleagues and the self-report.
+    // Colleagues and the self-report. The reports follow the attack, which runs
+    // on every level, so the tour on level 0 has the mail to look at too.
     {
       id: 'cert-dag',
       kind: 'chat',
@@ -662,7 +663,6 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       atMin: 66,
       caller: '{victimName}',
       callerRole: 'medewerker',
-      incident: 'jumphost',
       transcript: [
         'Belt de servicedesk: kreeg vanochtend een mail dat het wachtwoord vandaag zou verlopen.',
         'Heeft op de link geklikt en het wachtwoord ingevuld; daarna vroeg de app een paar keer om goedkeuring.',
@@ -676,14 +676,12 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       atMin: 68,
       channel: 'servicedesk',
       from: { role: 'servicedesk' },
-      incident: 'jumphost',
       text: 'Melding doorgezet naar het SOC: {victimName} heeft op een wachtwoordmail geklikt en het ingevuld. Ticket staat open; de mail is met de knop Phishing melden naar het SOC-postvak gegaan.',
     },
     {
       id: 'reported-mail',
       kind: 'mail',
       atMin: 69,
-      incident: 'jumphost',
       mailKind: 'user-report',
       from: { name: '{victimName}', upn: '{victim}' },
       subject: 'Gemeld als phishing: Actie vereist: je wachtwoord verloopt vandaag',
@@ -1072,7 +1070,7 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
         },
       ],
       senior:
-        '{nr:Unfamiliar sign-in} JMP-01-zaak, bij CERT, isolatie bevestigd. {nr:domain controller} net-group-alert op de DC gesloten als BenignPositive.',
+        'Incident {nr:Unfamiliar sign-in}, de JMP-01-zaak: bij CERT, isolatie bevestigd. Incident {nr:domain controller}, de net-group-alert op de DC: gesloten als BenignPositive.',
     },
     {
       field: 'handover.done',
@@ -1153,32 +1151,42 @@ Dit is een automatisch bericht van IT Service. Niet beantwoorden.`,
     steps: [
       {
         window: 'mail',
-        task: 'Open de phishingmail en bekijk de volledige headers: let op SPF, DKIM en DMARC en voor welk domein ze passen.',
-        done: { kind: 'mail.open' },
+        task: 'Lees de overdracht van de nachtdienst in het SOC-postvak: wat staat er open, en waarom.',
+        done: { kind: 'mail.open', text: 'Overdracht' },
       },
       {
         window: 'logs',
-        task: 'Draai een query op UrlClickEvents om te zien wie op de link klikte. Shift+Enter voert uit.',
+        task: 'Draai een query op EmailEvents: welke mails van buiten kwamen vanochtend binnen, en van welk domein? Shift+Enter voert uit.',
+        done: { kind: 'logs.run', text: 'EmailEvents' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op UrlClickEvents: wie klikte er op een link uit die mails?',
         done: { kind: 'logs.run', text: 'UrlClickEvents' },
       },
       {
         window: 'logs',
-        task: 'Draai een query op SigninLogs voor dat account: zie je de mislukte MFA en dan een succes vanaf een vreemd IP?',
+        task: 'Draai een query op SigninLogs voor een van die accounts: zie je mislukte MFA (500121) en dan een succes vanaf een vreemd IP?',
         done: { kind: 'logs.run', text: 'SigninLogs' },
       },
       {
         window: 'entity',
-        task: 'Open de entiteitspagina van het account: eerste en laatste activiteit, watchlist, toestellen.',
+        task: 'Open de entiteitspagina van dat account: eerste en laatste activiteit, watchlist, toestellen.',
         done: { kind: 'entity.open' },
       },
       {
         window: 'incidents',
-        task: 'Open het incident en lees de alert en de analytics-regel erachter.',
-        done: { kind: 'window.open', detail: { id: 'incidents' } },
+        task: 'Open een incident en lees de alert en de analytics-regel erachter.',
+        done: { kind: 'incident.open' },
+      },
+      {
+        window: 'mail',
+        task: 'Rond 09:10 meldt een medewerker een verdachte mail met Phishing melden. Open die melding en bekijk de headers: voor welk domein staan SPF, DKIM en DMARC op pass?',
+        done: { kind: 'mail.open', text: 'wachtwoord verloopt' },
       },
       {
         window: 'chat',
-        task: 'Ga naar #cert-oncall: dit soort zaak escaleer je, ook op de rondleiding kijk je hoe dat eruitziet.',
+        task: 'Ga naar #cert-oncall: dit soort zaak escaleer je. Op de rondleiding kijk je alleen hoe dat eruitziet.',
         done: { kind: 'window.open', detail: { id: 'chat' } },
       },
     ],

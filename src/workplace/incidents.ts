@@ -182,6 +182,15 @@ export function currentIncidents(ds: Dataset, now: number): IncidentView[] {
   return cacheValue
 }
 
+/** The focused incident if it is still open, for forms that should start on it. */
+export function focusedOpen(
+  focus: number | null,
+  incidents: Pick<IncidentView, 'number' | 'status'>[],
+): number | '' {
+  if (focus === null) return ''
+  return incidents.some((i) => i.number === focus && i.status !== 'Closed') ? focus : ''
+}
+
 export function incidentByNumber(ds: Dataset, now: number, n: number): IncidentView | undefined {
   return currentIncidents(ds, now).find((i) => i.number === n)
 }
@@ -234,8 +243,23 @@ export function parseEntities(alert: Row): Entity[] {
         value = String(o.Subject ?? o.NetworkMessageId ?? '')
         label = 'Mail'
         break
+      case 'process': {
+        const img = o.ImageFile as Record<string, unknown> | undefined
+        value = String(o.CommandLine ?? img?.Name ?? o.ProcessId ?? '')
+        label = 'Proces'
+        break
+      }
+      case 'file':
+        value = String(o.Name ?? '')
+        label = 'Bestand'
+        break
+      case 'registry-key':
+        value = [o.Hive, o.Key].filter(Boolean).join('\\')
+        label = 'Registersleutel'
+        break
       default:
-        value = String(o.Name ?? o.Value ?? o.Address ?? JSON.stringify(o))
+        // never a raw JSON blob in a chip: the type is enough when nothing else is known
+        value = String(o.Name ?? o.Value ?? o.Address ?? o.Url ?? type)
     }
     return { type, label, value, raw: o }
   })

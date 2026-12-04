@@ -336,7 +336,12 @@ SecurityEvent
             $id: '6',
             Type: 'process',
             CommandLine: r.CommandLine,
-            ImageFile: { Type: 'file', Name: r.Process, Directory: r.NewProcessName },
+            ImageFile: {
+              Type: 'file',
+              Name: r.Process,
+              // the folder, as in Sentinel; NewProcessName is the full path
+              Directory: String(r.NewProcessName ?? '').replace(/\\[^\\]*$/, ''),
+            },
           },
         ],
         startTime: r.TimeGenerated as number,

@@ -85,3 +85,20 @@ Wat ik gezien heb maar zo laat: vier dagen oude NXDOMAIN-incidenten staan nog op
 - **De frictie bleef onzichtbaar**, ook achteraf. De debrief heeft op 2b een blok "Wat er deze dienst haperde" met de uitleg van de storing en de vertraging.
 - **Op niveau 2a en 2b stond rechtsboven "SOC-analist L1"**, terwijl die niveaus als L2-onderzoeker gespeeld worden. De rol volgt nu het niveau.
 - **De jump host draaide IIS** (`w3wp.exe` met app pool KlantPortaal) en SQL Server. Die processen horen nu alleen op app-servers en SQL-servers.
+
+### Rustige nacht en niveau 0, zelfde dag
+
+De nachtdienst opnieuw gespeeld, en daarna dienst B op niveau 0 en alle vensters op 1440x900. Ook deze rondes staan als test in `tests/playthrough-nacht.test.ts` en `tests/playthrough-b.test.ts`.
+
+- **De VPN-beller stond niet in de data.** Je kon de melding niet natrekken. Nu heeft de beller een eigen spoor: een wachtwoordwijziging een paar uur voor de dienst, mislukte VPN-aanmeldingen (50126) in de nacht en later een gelukte. De naam en rol komen uit de cast.
+- **Het admin-account en het changenummer klopten niet met de rest** van de dienst. Het account volgt nu de vorm `adm-voornaam.achternaam`. De change is overal CHG-26-1188.
+- **Nachtelijke admin-aanmeldingen in de achtergrond hadden geen verklaring.** Een senior zoekt dan een storingsticket. Elke aanmelding buiten kantoortijd heeft nu een INC-ticket in ServiceDesk_CL, 8 tot 25 minuten ervoor, op naam van die admin.
+- **Een incident dat na de overdracht binnenkwam telde mee voor de SLA**, terwijl je dan al weg bent. Het telt nu niet meer mee.
+- **De rondleiding van dienst B was op niveau 0 onspeelbaar.** Stappen wezen naar mails die op niveau 0 nooit kwamen. De mails komen nu op elk niveau en de rondleiding loopt in acht stappen langs de vensters.
+- **Een proces-entiteit stond als ruwe JSON in de chip.** Nu toont de chip de opdrachtregel, bij een bestand de naam en bij een registersleutel hive en pad.
+- **Het NOC-antwoord toonde `{netadminName}`**. Antwoorden worden nu ook ingevuld.
+- **Senior-voorbeelden noemen het account en het tijdstip van deze run**: `{account:deel van de titel}` en `{first:deel van de titel}`.
+- **Het escalatieformulier, de NOC-verzoeken en het ticket begonnen op "Zonder incident"**, ook met een incident open op het scherm. Nu starten ze op het incident dat je bekijkt, zolang dat open is.
+- **Tijden in de incidentlijst en het detail hadden geen tijdzone.** De kolommen en velden heten nu "First activity (UTC)" enzovoort.
+- **De beschrijving van niveau 0 klopte niet voor dienst B.** Daar zit wel een incident in. Nu staat er wat het niveau is: een rondleiding op een langzamere klok.
+- **Het startscherm vroeg elke keer opnieuw je naam.** De naam blijft nu bewaard in deze browser.

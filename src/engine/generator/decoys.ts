@@ -49,7 +49,9 @@ export const nightAdmin: Decoy = {
       logonId: hexId(rng.int(0x100000, 0x3fffffff)),
       domain: NETBIOS,
     }
-    const chg = `CHG-${rng.int(2026000, 2026999)}`
+    // one fixed number, so the NOC and the shift texts can name the same change
+    void rng.int(2026000, 2026999)
+    const chg = 'CHG-26-1188'
     // VPN first, then RDP to the jump host, then the target.
     emitVpn(ctx, t - 4 * MINUTE, {
       user: admin,

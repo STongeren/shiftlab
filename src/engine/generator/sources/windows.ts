@@ -868,6 +868,26 @@ function adminSession(ctx: HourCtx, t: number, admin: Employee): void {
     ctx.world.servers.filter((h) => h.securityLog && h.role !== 'dc' && h.role !== 'jumphost'),
   )
   const ts = { ...s, host: target, logonId: hexId(ctx.rng.int(0x100000, 0x3fffffff)) }
+  // At night or in the weekend the on-call admin only comes in for a ticket:
+  // monitoring raised a fault, the servicedesk logged it, then the RDP follows.
+  const { hour, weekday } = localParts(t)
+  if (hour >= 22 || hour < 6 || weekday === 0 || weekday === 6) {
+    const fault = ctx.rng.pick([
+      'schijf bijna vol',
+      'service reageert niet',
+      'hoge CPU',
+      'back-upjob blijft hangen',
+    ])
+    ctx.emit('ServiceDesk_CL', t - ctx.rng.int(8, 25) * MINUTE, {
+      TicketId: `INC-26-${ctx.rng.int(4000, 4999)}`,
+      Channel: 'internal',
+      CallerMsisdn: '',
+      Summary: `Storing: ${fault} op ${target.name}, wachtdienst ingeschakeld`,
+      AgentId: admin.id,
+      Outcome: 'Open',
+      Transcript: `Melding van monitoring. Wachtdienst ${admin.displayName} kijkt via de jump host.`,
+    })
+  }
   const t2 = t + ctx.rng.int(30_000, 5 * MINUTE)
   const rdp = ctx.rng.chance(0.4)
   emitLogon(ctx, t2, ts, rdp ? 10 : 3, {

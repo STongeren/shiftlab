@@ -9,6 +9,7 @@ import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
+import { tourProgress } from '../src/shifts'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 const START = Date.UTC(2026, 11, 10, 7, 0)
@@ -146,6 +147,12 @@ describe('dienst B, level 2a, played through', () => {
     expect(noc.some((t) => t.includes('Geen change gevonden'))).toBe(false)
     expect(noc.some((t) => t.includes('Incidentnummer erbij graag'))).toBe(false)
     expect(noc.filter((t) => /uitgevoerd, gelogd/.test(t))).toEqual([])
+    // every message names real people, no placeholders
+    expect(
+      st()
+        .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
+        .map((m) => m.text),
+    ).toEqual([])
     // escalated before the ticket was written: CERT asks first
     expect(
       p
@@ -251,5 +258,92 @@ describe('the player', () => {
   it('is an L2 on levels 2a and 2b, an L1 otherwise', () => {
     expect(session('2a').player.role).toBe('SOC-analist L2')
     expect(session('1').player.role).toBe('SOC-analist L1')
+  })
+})
+
+describe('dienst B, level 0 and 1, played through', () => {
+  it('every tour step can be done, in order, with what is on screen', () => {
+    const s = session('0')
+    const p = play(s)
+    const steps = s.run!.tourSteps
+    expect(steps.length).toBe(8)
+    p.at(2)
+    st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
+    p.at(40)
+    expect(
+      p.query('EmailEvents | where SenderFromDomain has "noordkabel-servicedesk"')?.totalRows,
+    ).toBeGreaterThan(0)
+    expect(
+      p.query('UrlClickEvents | where Url has "noordkabel-servicedesk"')?.totalRows,
+    ).toBeGreaterThan(0)
+    p.at(70)
+    const victim = s.run!.cast.victim
+    expect(
+      p.query(`SigninLogs | where UserPrincipalName == "${victim}" and ResultType == "500121"`)
+        ?.totalRows,
+    ).toBeGreaterThan(0)
+    st().openEntity({ kind: 'account', value: victim })
+    const inc = currentIncidents(s.dataset, st().clock.now)[0]
+    expect(inc).toBeTruthy()
+    st().focusIncident(inc.number)
+    const reported = st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))
+    expect(reported, 'the reported mail is there on the tour too').toBeTruthy()
+    st().focusMail(reported!.id)
+    st().open('chat')
+    const done = tourProgress(steps, st().journal)
+    expect(done.every(Boolean), JSON.stringify(done)).toBe(true)
+  })
+
+  it('a careful L1 gets full marks on level 1', () => {
+    const s = session('1')
+    const p = play(s)
+    const victim = s.run!.cast.victim
+    p.at(2)
+    st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
+    st().setChannel('soc')
+    st().sendChat('Dagdienst zit.', null)
+    p.triage()
+    p.at(30)
+    p.triage()
+    p.at(70)
+    p.triage()
+    st().focusMail(st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))!.id)
+    p.query('UrlClickEvents | where Url has "noordkabel-servicedesk.example"')
+    p.query(`SigninLogs | where UserPrincipalName == "${victim}"`)
+    st().bookmarkQuery('MFA-moeheid en succes vanuit het buitenland')
+    st().openEntity({ kind: 'account', value: victim })
+    p.at(80)
+    const idp = p.incident('Unfamiliar sign-in')!
+    st().setChannel('cert')
+    st().sendChat('', { kind: 'escalate', incident: idp.number, subtype: '', target: '', text: '' })
+    p.at(100)
+    p.triage()
+    p.at(130)
+    p.triage()
+    p.at(200)
+    st().setTicket({
+      incident: idp.number,
+      who: `${victim} en JMP-01`,
+      what: 'Phishing, MFA-moeheid, inbraak op JMP-01. Bevestigd incident.',
+      when: 'Aanmelding 08:02 UTC',
+      where: 'SigninLogs, UrlClickEvents',
+      impact: 'Beheeraccount mogelijk overgenomen.',
+      nextStep: 'CERT heeft het, reset wachtwoord en MFA.',
+    })
+    st().saveTicket()
+    p.at(210)
+    p.triage()
+    st().setHandover({
+      open: `Incident ${idp.number} bij CERT.`,
+      done: 'Geescaleerd naar CERT.',
+      pending: 'Reset bij IT, forensics bij CERT.',
+      first: 'Controleer de andere klikkers.',
+    })
+    st().submitHandover()
+    const g = gradeFromStore(st())!
+    expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
+    expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
+    expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+    expect(g.total).toBeGreaterThanOrEqual(95)
   })
 })

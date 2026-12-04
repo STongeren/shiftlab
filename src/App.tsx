@@ -39,7 +39,8 @@ function toLocalInput(ms: number): string {
 }
 
 function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
-  const [name, setName] = useState('')
+  // the name stays on this machine, so a second shift does not ask for it again
+  const [name, setName] = useState(() => savedName())
   const [shiftId, setShiftId] = useState(SHIFTS[0].meta.id)
   const shift = SHIFTS.find((s) => s.meta.id === shiftId) ?? SHIFTS[0]
   const [level, setLevel] = useState<LevelId>(shift.meta.levels[0])
@@ -172,7 +173,8 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
             className="btn primary"
             style={{ height: 34, padding: '0 18px' }}
             disabled={!name.trim()}
-            onClick={() =>
+            onClick={() => {
+              saveName(name.trim())
               onStart({
                 seed: seed.trim() || randomSeed(),
                 shiftStart: new Date(start).getTime(),
@@ -183,7 +185,7 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
                 shift: shift.meta.id,
                 level,
               })
-            }
+            }}
           >
             Dienst starten
           </button>
@@ -300,4 +302,22 @@ function Shift() {
       />
     )
   return <Workplace />
+}
+
+const NAME_KEY = 'shiftlab.name'
+
+function savedName(): string {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function saveName(name: string) {
+  try {
+    localStorage.setItem(NAME_KEY, name)
+  } catch {
+    /* private mode: the name is simply asked again */
+  }
 }

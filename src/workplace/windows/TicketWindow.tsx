@@ -1,10 +1,10 @@
 // The ticket: fixed fields, each free text. Evidence is the list of bookmarks.
 // "Beperkte kring" marks an insider case: no names in the ordinary ticket.
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { localClock } from '../../engine/clock'
 import { formatDatetime } from '../../engine/kql'
 import { Icon } from '../icons'
-import { currentIncidents } from '../incidents'
+import { currentIncidents, focusedOpen } from '../incidents'
 import type { Classification, Priority, TicketStatus } from '../model'
 import { useNow, useSession, useWorkplace } from '../store'
 
@@ -49,6 +49,13 @@ export function TicketWindow() {
   const version = useWorkplace((s) => s.incidentsVersion)
   const pulse = useWorkplace((s) => s.pulse)
   const incidents = useMemo(() => currentIncidents(session.dataset, now), [session, now, version])
+  const focus = useWorkplace((s) => s.incidentFocus)
+  // a new ticket starts on the incident the analyst is looking at
+  useEffect(() => {
+    const n = focusedOpen(focus, incidents)
+    if (useWorkplace.getState().ticket.incident === null && n !== '') setTicket({ incident: n })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus])
   const evidence = ticket.evidence
     .map((id) => bookmarks.find((b) => b.id === id))
     .filter((b): b is NonNullable<typeof b> => !!b)

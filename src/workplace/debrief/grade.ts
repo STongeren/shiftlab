@@ -2,7 +2,8 @@
 // "vorige keer" and the (off by default) dossier. See docs/PRIVACY.md.
 import { deriveState } from '../../engine/state'
 import { grade, summarize, type Grade, type RunSummary } from '../../engine/grader'
-import { currentIncidents } from '../incidents'
+import { currentIncidents, incidentEntities } from '../incidents'
+import { localClock } from '../../engine/clock'
 import type { WorkplaceState } from '../store'
 
 export function fieldsOf(st: WorkplaceState): Record<string, string> {
@@ -51,17 +52,43 @@ export function gradeFromStore(st: WorkplaceState): Grade | null {
     },
     incidents,
   })
-  return { ...g, fields: g.fields.map((f) => ({ ...f, senior: withNumbers(f.senior, incidents) })) }
+  const facts: IncidentFact[] = currentIncidents(s.dataset, now).map((i) => ({
+    number: i.number,
+    title: i.title,
+    first: i.first,
+    accounts: incidentEntities(s.dataset, i, now)
+      .filter((e) => e.type === 'account')
+      .map((e) => e.value),
+  }))
+  return { ...g, fields: g.fields.map((f) => ({ ...f, senior: withRunFacts(f.senior, facts) })) }
+}
+
+/** What the debrief knows about an incident of this run, to fill a senior example. */
+export interface IncidentFact {
+  number: number
+  title: string
+  first?: number
+  accounts?: string[]
 }
 
 /**
- * A senior example names incidents by number, and numbers differ per seed:
- * {nr:part of the title} becomes "incident 12289" for this run.
+ * A senior example names the facts of this run, and those differ per seed.
+ * {nr:part of the title} becomes the incident number, {account:...} the first
+ * account in it, {first:...} its first activity as "00:12 UTC (01:12 lokaal)".
  */
-export function withNumbers(text: string, incidents: { number: number; title: string }[]): string {
-  return text.replace(/\{nr:([^}]+)\}/g, (_m, part: string) => {
-    const hit = incidents.find((i) => i.title.toLowerCase().includes(part.toLowerCase()))
-    return hit ? `Incident ${hit.number}:` : 'Het incident:'
+export function withRunFacts(text: string, incidents: IncidentFact[]): string {
+  const byTitle = (part: string) =>
+    [...incidents]
+      .sort((a, b) => a.number - b.number)
+      .find((i) => i.title.toLowerCase().includes(part.toLowerCase()))
+  return text.replace(/\{(nr|account|first):([^}]+)\}/g, (_m, kind: string, part: string) => {
+    const hit = byTitle(part)
+    if (kind === 'nr') return hit ? String(hit.number) : '(nummer)'
+    if (kind === 'account')
+      return hit?.accounts?.[0]?.split('@')[0] ?? 'het account uit het incident'
+    if (!hit?.first) return 'de eerste activiteit'
+    const utc = new Date(hit.first).toISOString().slice(11, 16)
+    return `${utc} UTC (${localClock(hit.first, false)} lokaal)`
   })
 }
 

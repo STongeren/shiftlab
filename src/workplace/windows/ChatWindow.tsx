@@ -3,7 +3,7 @@
 // what the colleagues and the grader read.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { localClock } from '../../engine/clock'
-import { currentIncidents } from '../incidents'
+import { currentIncidents, focusedOpen } from '../incidents'
 import { CHANNELS, type ActionKind, type StructuredAction } from '../model'
 import { useNow, useSession, useWorkplace } from '../store'
 
@@ -50,6 +50,7 @@ export function ChatWindow() {
   const unread = useWorkplace((s) => s.unread)
   const send = useWorkplace((s) => s.sendChat)
   const version = useWorkplace((s) => s.incidentsVersion)
+  const focus = useWorkplace((s) => s.incidentFocus)
   const [text, setText] = useState('')
   const [mode, setMode] = useState<ActionKind | null>(null)
   const [incident, setIncident] = useState<number | ''>('')
@@ -188,6 +189,8 @@ export function ChatWindow() {
                     onClick={() => {
                       setMode(a.kind)
                       setSubtype(a.subtypes?.[0]?.[0] ?? '')
+                      // a request is usually about the incident on screen
+                      if (incident === '') setIncident(focusedOpen(focus, open))
                     }}
                   >
                     {a.label}
