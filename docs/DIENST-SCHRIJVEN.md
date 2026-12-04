@@ -2,7 +2,7 @@
 
 Een dienst is content. Er zit geen code in: geen functies, geen voorwaarden, alleen gegevens in het formaat van `src/shifts/format.ts`. De motor leest de dienst, zet de injects op de simulatieklok, laat de collega's reageren en bouwt aan het eind de debrief. Wie een dienst schrijft hoeft de motor niet te kennen.
 
-Dit document beschrijft het formaat met "Rustige nacht" (`src/shifts/rustige-nacht.ts`) als voorbeeld. Dienst B komt er als tweede voorbeeld bij, met een lege sjabloon (MP8).
+Dit document beschrijft het formaat met "Rustige nacht" (`src/shifts/rustige-nacht.ts`) als eerste voorbeeld. Dienst B (`src/shifts/dienst-b.ts`) staat verderop als tweede, groter voorbeeld, gevolgd door een lege sjabloon.
 
 ## Wat een dienst is
 
@@ -171,6 +171,88 @@ Het veld "wat doe ik anders" en de vergelijking met de vorige run zijn van de de
 
 Elk incident heeft een ingang: `siem-alert`, `noc-ticket`, `servicedesk`, `external-cert`, `bank`, `fraud-rule` of `colleague`. De ingang bepaalt welke inject het incident aankondigt en wat de speler als eerste ziet. Wissel per dienst; een SOC dat alleen SIEM-alerts krijgt bestaat niet.
 
+## Dienst B: een aanval als script
+
+"Rustige nacht" zet zijn incident met losse `rows`-injects neer: een handvol
+rijen op een vast tijdstip. Dat werkt voor een rustige keten, maar een phishing-
+tot-jump-host-aanval raakt tien tabellen en moet tussen de ruis liggen, niet
+ernaast. Dienst B gebruikt daarom twee dingen die het formaat erbij kreeg: een
+**cast** per seed en een **script**-inject.
+
+### Cast: wie de aanval raakt verschilt per seed
+
+`cast(world, rng)` kiest uit de wereld wie de rollen speelt en geeft een platte
+tabel terug. Overal in de dienst (onderwerpen, teksten, alert-entiteiten) vervang
+je een rol met `{sleutel}`; de motor vult de naam in bij het laden. Zo kan geen
+speler de dienst van zijn buurman naspelen.
+
+```ts
+cast(world, rng) {
+  const victim = rng.pick(world.employees.filter((e) => !e.isAdmin && e.department === 'Sales'))
+  const admin = rng.pick(world.employees.filter((e) => e.isAdmin && e.department === 'IT'))
+  return {
+    victim: victim.upn,            // gebruik als {victim}
+    victimName: victim.displayName,
+    admin: admin.adminAccount,
+    foreignIp: `203.0.113.${rng.int(20, 230)}`,
+  }
+}
+```
+
+### Script: de aanval tussen de ruis leggen
+
+Een `script`-inject is een functie die bij het klaarzetten draait, voordat de
+dienst begint. Hij krijgt de dataset, de wereld, een eigen seeded `rng`, de cast
+en een `ctx` om rijen te stempelen, en legt de aanval neer met dezelfde helpers
+waarmee de generator de ruis maakt. Daardoor is het bewijs niet te onderscheiden
+van echt verkeer; de speler moet het vinden, niet herkennen aan een ander
+formaat. De analytics-regels (NK-004, NK-008) gaan vanzelf af op wat het script
+neerzet, net als op echte activiteit.
+
+```ts
+{
+  id: 'attack',
+  kind: 'script',
+  atMin: 14,
+  run(c) {
+    const at = (min: number) => c.shiftStart + min * MINUTE
+    // Lookalike-domein met eigen SPF/DKIM: DMARC pass, niet aligned.
+    c.world.mailDomains.set('noordkabel-servicedesk.example', {
+      domain: 'noordkabel-servicedesk.example', spf: true, dkim: true,
+      dmarc: 'quarantine', ips: ['203.0.113.140'],
+    })
+    // c.cast.victim is een UPN; zoek de medewerker in de wereld op.
+    const victim = c.world.employeeByUpn.get(c.cast.victim)!
+    mail.emitMail(c.ctx('mail', at(14)), at(14), { to: victim, /* ... */ })
+    mail.emitClick(/* ... */)                 // UrlClickEvents
+    signin.signinRow(/* MFA-moeheid: 3x 500121, dan 0 */)
+    network.emitVpn(/* SAML-login vanaf {foreignIp} */)
+    windows.emitLogon(/* 4624 type 3 dan 10 op JMP-01 */)
+    windows.emitKerberos(/* 4768/4769 op de DC */)
+    windows.emitProcess(/* 4688 recon */)
+    network.emitWeb(/* beacon en 180 MB exfil */)
+  },
+}
+```
+
+De hele keten staat als waarheid in `incidents[].timeline` met een ATT&CK-id per
+stap; het script en de tijdlijn vertellen hetzelfde verhaal, het ene in data, het
+andere voor de nakijker en de debrief.
+
+### Frictie op één bron
+
+Niveau 2b zet de EDR op de jump host "uit" en laat de firewall te laat loggen.
+Dat is geen vlag in een scherm maar een `outage` en een `timing` op de data:
+
+```ts
+{ kind: 'outage', table: 'DeviceProcessEvents', fromMin: 0, toMin: 240,
+  where: { DeviceName: 'jmp-01.nk.example' }, reason: 'EDR-agent offline' },
+{ kind: 'timing', table: 'CommonSecurityLog', atMin: 0, delayMeanMin: 20 },
+```
+
+De recon is er dan alleen nog in `SecurityEvent` 4688, en het firewallbeeld loopt
+twintig minuten achter. De speler merkt het alleen als hij de bron mist.
+
 ## Rondleiding (niveau 0)
 
 Een dienst die niveau 0 kent heeft een `tour`: per venster een opdracht met een voorwaarde uit het journaal waaraan de motor ziet dat hij gedaan is, en per tabel een werkende query. De opdracht staat onderin in de statusbalk zodra het venster open is; een vinkje als hij af is. De queries staan in de kennisbank.
@@ -178,6 +260,108 @@ Een dienst die niveau 0 kent heeft een `tour`: per venster een opdracht met een 
 ```ts
 { window: 'mail', task: 'Lees de overdrachtsmail van de vorige dienst.',
   done: { kind: 'mail.open', text: 'Overdracht' } }
+```
+
+## Lege sjabloon
+
+Kopieer naar `src/shifts/<id>.ts`, voeg de dienst toe aan `src/shifts/index.ts`,
+en vul in. Laat weg wat je niet gebruikt; `cast`, een `script`-inject, `tour` en
+`provider` zijn er voor de zwaardere diensten. De velden hieronder volgen
+`src/shifts/format.ts` precies.
+
+```ts
+import type { Shift } from './format'
+
+export const mijnDienst: Shift = {
+  meta: {
+    id: 'mijn-dienst',                 // kleine letters, cijfers, streepjes
+    name: '',
+    telco: 'Noordkabel',
+    day: 'di', startLocal: '23:00',
+    hours: 3,                          // simtijd
+    seeds: { prefix: 'mijn', count: 20 },
+    briefing: ``,                      // Nederlands, legt de klokfactor uit
+    levels: ['0', '1'],
+    density: 1,                        // ruisvolume, 1 is de ontworpen omvang
+  },
+
+  // Optioneel: alleen als er per seed iets verschilt (wie klikte, welke host).
+  cast(world, rng) {
+    return {}                          // sleutels gebruik je als {sleutel} in de teksten
+  },
+
+  // De eerste N incidenten staan aan op een niveau (N = LEVELS[niveau].incidents).
+  // Zet het echte incident eerst, een decoy-incident dat pas op L2 meespeelt daarna.
+  incidents: [
+    {
+      id: '',
+      title: '',
+      entry: 'siem-alert',             // of noc-ticket, servicedesk, external-cert, bank, fraud-rule, colleague
+      entryText: '',                   // wat de speler als eerste ziet
+      timeline: [
+        { id: '', atMin: 0,
+          technique: { id: 'T1566.002', name: 'Phishing: Spearphishing Link' },
+          tactic: 'initial-access',
+          what: '',                    // een of twee zinnen Nederlands
+          entities: [],                // accounts, hosts, ip's die meedoen
+          evidence: [{ table: '', column: '', value: '' }] },
+      ],
+      later: [],                       // wat pas na dagen zichtbaar wordt
+    },
+  ],
+
+  decoys: [
+    { id: '', title: '', explanation: '' },   // ruis die op een incident lijkt, en waarom het er geen is
+  ],
+
+  injects: [
+    // { kind: 'mail', atMin: 0, from: { role: 'lead' }, subject: '', body: '' },
+    // { kind: 'chat', atMin: 0, channel: 'soc', from: { role: 'lead' }, text: '' },
+    // { kind: 'phone', atMin: 0, caller: '', callerRole: '', transcript: [] },
+    // { kind: 'alert', atMin: 0, rule: 'NK-004', compromisedEntity: '', entities: [], table: 'SecurityAlert' },
+    // { kind: 'rows', table: '', atMin: 0, rows: [{ row: {} }] },
+    // { kind: 'script', id: '', atMin: 0, run(c) {} },
+    // { kind: 'outage', table: '', fromMin: 0, toMin: 0, reason: '' },          // alleen op frictieniveaus
+    // { kind: 'timing', table: '', atMin: 0, delayMeanMin: 20, reason: '' },    // alleen op frictieniveaus
+    // { kind: 'reply', to: 'noc', request: 'isolate', delayMin: 5, text: '' },
+  ],
+
+  expected: [
+    { id: '', label: '', match: { kind: '' }, weight: 1, why: '' },
+    // forbidden: true voor iets dat juist niet mag; levels/incident om te beperken
+  ],
+
+  order: [
+    // { before: '', after: '', why: '' },
+  ],
+
+  rubric: [
+    { field: 'ticket.what', label: '',
+      elements: [{ name: '', forms: [''], why: '' }],
+      senior: '' },
+  ],
+
+  debrief: {
+    firstQuarter: '',
+    consequences: [
+      { id: '', when: { missed: [''] }, text: '' },   // of when: { happened: { kind: '' } }
+    ],
+    doubt: '',
+    slow: [],
+  },
+
+  // Alleen als niveau 0 erbij zit.
+  tour: {
+    steps: [
+      // { window: 'mail', task: '', done: { kind: 'mail.open', text: '' } },
+    ],
+    queries: [
+      // { table: 'SigninLogs', title: '', query: '' },
+    ],
+  },
+
+  notifications: { required: [], why: '' },   // required: cbwEarly | cbw72 | avg
+}
 ```
 
 ## Controleren
