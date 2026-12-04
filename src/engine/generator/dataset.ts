@@ -74,6 +74,7 @@ export class Dataset {
   private readonly decoys: Decoy[]
   /** Source outages: rows in the window never arrive. */
   private readonly outages: Outage[] = []
+  private readonly timingRules: TimingRule[] = []
 
   constructor(opts: DatasetOptions) {
     this.options = {
@@ -222,8 +223,13 @@ export class Dataset {
   /** Add one row that truly happened at `eventMs`. Stamps per table timing unless overridden. */
   inject(table: string, eventMs: number, row: Row, override: Partial<SourceTiming> = {}): Row {
     const t = this.table(table)
+    const rule = this.timingRules.find(
+      (r) =>
+        r.table === table && Object.entries(r.where).every(([k, v]) => String(row[k] ?? '') === v),
+    )
     const timing = {
       ...(this.timing[table] ?? { skewMs: 0, delayMeanMs: 60_000, delaySdMs: 20_000 }),
+      ...(rule?.timing ?? {}),
       ...override,
     }
     const stamped = stamp(this.stampRng(table, eventMs), timing, eventMs)
@@ -237,6 +243,11 @@ export class Dataset {
   /** A source stops delivering for a while: an agent that is off, a forwarder that is down. */
   addOutage(o: Outage): void {
     this.outages.push(o)
+  }
+
+  /** One device in a shared table keeps its own clock or delay: the proxy in CET among UTC firewalls. */
+  addTimingRule(r: TimingRule): void {
+    this.timingRules.push(r)
   }
 
   private lost(table: string, eventMs: number, row: Row): boolean {
@@ -560,8 +571,8 @@ export class Dataset {
         'Data Sources': `["${a.table}"]`,
         ...(a.extended ?? {}),
       }),
-      ProductName: 'Azure Sentinel',
-      ProviderName: 'ASI Scheduled Alerts',
+      ProductName: a.provider?.productName ?? 'Azure Sentinel',
+      ProviderName: a.provider?.providerName ?? 'ASI Scheduled Alerts',
       RemediationSteps: '',
       StartTime: a.startTime,
       EndTime: a.endTime,
@@ -570,7 +581,7 @@ export class Dataset {
       SystemAlertId: alertId,
       Tactics: rule.tactics.join(', '),
       Techniques: rule.techniques.join(', '),
-      VendorName: 'Microsoft',
+      VendorName: a.provider?.vendorName ?? 'Microsoft',
       VendorOriginalId: alertId,
       IsIncident: false,
       ConfidenceLevel: 'Unknown',
@@ -609,6 +620,12 @@ export class Dataset {
     })
     open.rows.push({ at, row })
   }
+}
+
+export interface TimingRule {
+  table: string
+  where: Record<string, string>
+  timing: Partial<SourceTiming>
 }
 
 export interface Outage {

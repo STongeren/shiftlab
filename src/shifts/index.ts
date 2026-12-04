@@ -3,8 +3,9 @@
 // names live outside this repository.
 import type { Shift } from './format'
 import { rustigeNacht } from './rustige-nacht'
+import { dienstB } from './dienst-b'
 
-export const SHIFTS: Shift[] = [rustigeNacht]
+export const SHIFTS: Shift[] = [rustigeNacht, dienstB]
 
 export function shiftById(id: string): Shift | undefined {
   return SHIFTS.find((s) => s.meta.id === id)

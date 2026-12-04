@@ -18,7 +18,7 @@ function act(
   detail: Record<string, unknown> = {},
   label = kind,
 ): JournalEntry {
-  return { id: `t${++n}`, at: START + minute * MINUTE, wall: 0, kind, label, detail }
+  return { id: `t${++n}`, at: START + minute * MINUTE, kind, label, detail }
 }
 
 /** A good night on level 1, in a sensible order. */

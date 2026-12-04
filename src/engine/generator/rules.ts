@@ -24,6 +24,8 @@ export interface RuleAlert {
   extended?: Record<string, string>
   /** Set when the rule fired on something known to be benign noise. Becomes a truth label. */
   noise?: string
+  /** Another product than the SIEM's scheduled rules. */
+  provider?: { productName: string; providerName: string; vendorName: string }
 }
 
 export interface Rule {

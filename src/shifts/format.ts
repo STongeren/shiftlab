@@ -2,7 +2,7 @@
 // simulation time, the truth, expected actions, a rubric per field and the
 // debrief. Nothing in here runs; src/shifts/run.ts turns a shift into a
 // session and the store delivers the injects. See docs/DIENST-SCHRIJVEN.md.
-import type { Row } from '../engine/generator'
+import type { Dataset, HourCtx, Rng, Row, World } from '../engine/generator'
 import type { ChannelId, WindowId } from '../workplace/model'
 
 // ---------------------------------------------------------------- levels
@@ -239,6 +239,8 @@ export interface AlertInject extends InjectBase {
   compromisedEntity: string
   entities: Record<string, unknown>[]
   table: string
+  /** Another product than the SIEM's own rules, for instance Identity Protection. */
+  provider?: { productName: string; providerName: string; vendorName: string }
   /** Minutes relative to the shift start; default a few minutes before the alert. */
   startMin?: number
   endMin?: number
@@ -271,6 +273,8 @@ export interface OutageInject extends InjectBase {
 export interface TimingInject extends InjectBase {
   kind: 'timing'
   table: string
+  /** Only rows whose columns equal these values (as strings), for one device among many in a table. */
+  where?: Record<string, string>
   delayMeanMin?: number
   delaySdMin?: number
   skewMin?: number
@@ -289,6 +293,31 @@ export interface ReplyInject extends InjectBase {
   text: string
 }
 
+/** What a script inject gets: the dataset and its helpers at the inject's time. */
+export interface ScriptCtx {
+  ds: Dataset
+  world: World
+  rng: Rng
+  /** The inject's time, UTC ms. */
+  at: number
+  shiftStart: number
+  level: LevelId
+  /** The cast of this seed: names the shift text refers to with {key}. */
+  cast: Record<string, string>
+  /** Source helpers (emitMail, emitLogon, ...) bound to the dataset at `at` or another time. */
+  ctx(label: string, at?: number): HourCtx
+}
+
+/**
+ * Rows that depend on the world (who clicked, which host): a function that
+ * emits them with the generator's own helpers, so they look like the noise.
+ * Runs when the dataset is prepared, before anything is generated.
+ */
+export interface ScriptInject extends InjectBase {
+  kind: 'script'
+  run(c: ScriptCtx): void
+}
+
 export type Inject =
   | MailInject
   | ChatInject
@@ -298,6 +327,7 @@ export type Inject =
   | OutageInject
   | TimingInject
   | ReplyInject
+  | ScriptInject
 
 // ---------------------------------------------------------------- truth
 
@@ -433,6 +463,11 @@ export interface Shift {
   tour?: { steps: TourStep[]; queries: TourQuery[] }
   /** Which notifications the shift calls for. Absent: none, and a notification counts against. */
   notifications?: { required: NotificationKind[]; why: string }
+  /**
+   * The cast of a seed: which employee clicked, which admin's password was found.
+   * Keys are used as {key} in inject texts, subjects, transcripts and alert entities.
+   */
+  cast?(world: World, rng: Rng): Record<string, string>
 }
 
 // ---------------------------------------------------------------- helpers

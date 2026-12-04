@@ -696,7 +696,7 @@ function dcOf(ctx: HourCtx, site: string): Host {
   return ctx.world.hostByName.get(site === 'Groningen' ? 'DC-02' : 'DC-01')!
 }
 
-function emitKerberos(
+export function emitKerberos(
   ctx: HourCtx,
   t: number,
   dc: Host,

@@ -61,20 +61,25 @@ Een inject, verwachte handeling of rubriekveld kan met `levels: ['1']` tot bepaa
 
 Elke inject heeft een `id`, een `atMin` (minuten na de start van de dienst, simtijd; negatief is ervoor) en een soort:
 
-| Soort    | Wat er gebeurt                                                                      | Velden                                                                                                |
-| -------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `mail`   | mail in het SOC-postvak, met volledige headers                                      | `from` (rol of extern adres), `subject`, `body`, `mailKind`, `auth` (spf, dkim, dmarc), `attachments` |
-| `chat`   | bericht in een kanaal                                                               | `channel`, `from`, `text`                                                                             |
-| `phone`  | inkomend telefoontje; de servicedesk neemt op en zet het transcript in #servicedesk | `caller`, `callerRole`, `transcript` (regels)                                                         |
-| `alert`  | een SIEM-alert met incident, buiten de uurlijkse regels om                          | `rule` (NK-001.. of een eigen regel), `compromisedEntity`, `entities`, `table`, `startMin`, `endMin`  |
-| `rows`   | rijen die echt gebeurd zijn; de tabel-timing (vertraging, afwijking) geldt          | `table`, `rows` met `offsetMin`                                                                       |
-| `outage` | een bron valt uit: rijen in het venster komen nooit aan                             | `table`, `fromMin`, `toMin`, `where` (bijvoorbeeld een host), `reason`                                |
-| `timing` | een bron komt laat of met een klok die afwijkt, vanaf dit moment                    | `table`, `delayMeanMin`, `skewMin`, `reason`                                                          |
-| `reply`  | wat fraudedesk of NOC antwoordt op een verzoek van de speler                        | `to`, `request` (crm, sim, block; block-ip, isolate, change), `target`, `delayMin`, `text`            |
+| Soort    | Wat er gebeurt                                                                                                                             | Velden                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `mail`   | mail in het SOC-postvak, met volledige headers                                                                                             | `from` (rol of extern adres), `subject`, `body`, `mailKind`, `auth` (spf, dkim, dmarc), `attachments` |
+| `chat`   | bericht in een kanaal                                                                                                                      | `channel`, `from`, `text`                                                                             |
+| `phone`  | inkomend telefoontje; de servicedesk neemt op en zet het transcript in #servicedesk                                                        | `caller`, `callerRole`, `transcript` (regels)                                                         |
+| `alert`  | een SIEM-alert met incident, buiten de uurlijkse regels om                                                                                 | `rule` (NK-001.. of een eigen regel), `compromisedEntity`, `entities`, `table`, `startMin`, `endMin`  |
+| `rows`   | rijen die echt gebeurd zijn; de tabel-timing (vertraging, afwijking) geldt                                                                 | `table`, `rows` met `offsetMin`                                                                       |
+| `outage` | een bron valt uit: rijen in het venster komen nooit aan                                                                                    | `table`, `fromMin`, `toMin`, `where` (bijvoorbeeld een host), `reason`                                |
+| `timing` | een bron komt laat of met een klok die afwijkt, vanaf dit moment                                                                           | `table`, `delayMeanMin`, `skewMin`, `reason`                                                          |
+| `reply`  | wat fraudedesk of NOC antwoordt op een verzoek van de speler                                                                               | `to`, `request` (crm, sim, block; block-ip, isolate, change), `target`, `delayMin`, `text`            |
+| `script` | rijen die van de wereld afhangen (wie klikte, welke host): een functie die ze met de generator-helpers neerzet, zodat ze op de ruis lijken | `run(c)` met `c.ds`, `c.world`, `c.rng`, `c.at`, `c.cast`, `c.ctx(label, at?)`                        |
 
 Wie spreekt is een rol uit het rooster (`{ role: 'l2' }`, `lead`, `cert`, `noc`, `noc2`, `change`, `fraud`, `fraud2`, `servicedesk`, `servicedesk2`) of een naam (`{ name: 'Annemiek Peeters' }`). Rollen krijgen per seed een andere medewerker uit de gegenereerde wereld, met een mailadres dat in de logs klopt. Externe afzenders zijn `{ address, name, external: true }`.
 
-`rows`, `outage` en `timing` met `atMin` op of voor nul gaan de generator in voordat de historie wordt gemaakt. De rest levert de motor af op de klok. Een `reply` heeft geen tijd: die wordt gebruikt zodra de speler het verzoek doet.
+`rows`, `outage`, `timing` en `script` gaan de generator in voordat de historie wordt gemaakt (een `script` draait op zijn `atMin`, maar schrijft in het verleden en de toekomst zoals het wil). De rest levert de motor af op de klok. Een `reply` heeft geen tijd: die wordt gebruikt zodra de speler het verzoek doet.
+
+`timing` met een `where` geldt alleen voor de rijen waarvan die kolommen kloppen: zo loopt de proxy in CET terwijl de firewall in dezelfde tabel in UTC blijft. Een `alert` met `provider` komt uit een ander product dan de eigen regels, bijvoorbeeld Identity Protection.
+
+**Cast per seed.** `cast(world, rng)` kiest wie deze seed de hoofdrollen speelt (wie klikte, van wie het wachtwoord op de jump host stond) en geeft een `Record<string, string>` terug. In de tekst van injects, onderwerpen, transcripts en alert-entiteiten verwijs je ernaar met `{sleutel}`; de motor vult dat in. Een `script` leest dezelfde namen uit `c.cast` en zoekt de medewerker op via `world.employeeByUpn`, zodat de logs en de verhaaltekst over dezelfde persoon gaan.
 
 Uit Rustige nacht:
 

@@ -4,6 +4,7 @@
 import {
   ALL_RULES,
   MINUTE,
+  Rng,
   type Dataset,
   type Rule,
   type RuleAlert,
@@ -86,6 +87,8 @@ export class ShiftRun {
   readonly spec: LevelSpec
   readonly shiftStart: number
   readonly injects: ResolvedInject[]
+  /** Names of this seed's cast, filled in once the dataset is known. */
+  cast: Record<string, string> = {}
 
   constructor(shift: Shift, level: LevelId, shiftStart: number) {
     this.shift = shift
@@ -102,13 +105,20 @@ export class ShiftRun {
     return this.shift.meta.hours
   }
 
-  /** Dataset-level injects, applied before generation: rows, outages, timing from the start. */
+  /** Replace {key} placeholders with the cast of this seed. */
+  fill(text: string): string {
+    return text.replace(/\{([a-zA-Z0-9_.-]+)\}/g, (m, k: string) => this.cast[k] ?? m)
+  }
+
+  /**
+   * Dataset-level injects, applied before generation. Order matters: friction
+   * (outages, timing from the start) first so scripted rows get it too, then
+   * scripts and rows.
+   */
   prepare(ds: Dataset): void {
-    for (const { inject, at } of this.injects) {
-      if (inject.kind === 'rows') {
-        for (const r of inject.rows)
-          ds.inject(inject.table, at + (r.offsetMin ?? 0) * MINUTE, { ...r.row })
-      } else if (inject.kind === 'outage') {
+    this.cast = this.shift.cast?.(ds.world, new Rng(`${ds.seed}:cast`)) ?? {}
+    for (const { inject } of this.injects) {
+      if (inject.kind === 'outage') {
         ds.addOutage({
           table: inject.table,
           from: this.shiftStart + inject.fromMin * MINUTE,
@@ -119,14 +129,33 @@ export class ShiftRun {
         this.applyTiming(ds, inject)
       }
     }
+    for (const { inject, at } of this.injects) {
+      if (inject.kind === 'rows') {
+        for (const r of inject.rows)
+          ds.inject(inject.table, at + (r.offsetMin ?? 0) * MINUTE, { ...r.row })
+      } else if (inject.kind === 'script') {
+        inject.run({
+          ds,
+          world: ds.world,
+          rng: new Rng(`${ds.seed}:script:${inject.id}`),
+          at,
+          shiftStart: this.shiftStart,
+          level: this.level,
+          cast: this.cast,
+          ctx: (label, t = at) => ds.ctx(t, `script:${inject.id}:${label}`),
+        })
+      }
+    }
   }
 
   applyTiming(ds: Dataset, inject: TimingInject): void {
-    ds.setTiming(inject.table, {
+    const timing = {
       ...(inject.delayMeanMin !== undefined ? { delayMeanMs: inject.delayMeanMin * MINUTE } : {}),
       ...(inject.delaySdMin !== undefined ? { delaySdMs: inject.delaySdMin * MINUTE } : {}),
       ...(inject.skewMin !== undefined ? { skewMs: inject.skewMin * MINUTE } : {}),
-    })
+    }
+    if (inject.where) ds.addTimingRule({ table: inject.table, where: inject.where, timing })
+    else ds.setTiming(inject.table, timing)
   }
 
   /** Injects the store delivers on the clock. */
@@ -179,8 +208,8 @@ export class ShiftRun {
       fromName: from.name,
       to: to.map((a) => (a === 'player' ? player.email : a)),
       cc: inject.cc,
-      subject: inject.subject,
-      body: inject.body,
+      subject: this.fill(inject.subject),
+      body: this.fill(inject.body),
       attachments: inject.attachments,
       headers: external
         ? {
@@ -203,7 +232,7 @@ export class ShiftRun {
       channel: inject.channel,
       from: from.name,
       me: false,
-      text: inject.text,
+      text: this.fill(inject.text),
       action: null,
     }
   }
@@ -211,14 +240,14 @@ export class ShiftRun {
   /** A phone call lands as the servicedesk's transcript in its channel. */
   phone(inject: PhoneInject, at: number, roster: Roster): ChatMessage {
     const by = speakerOf(roster, inject.takenBy ?? { role: 'servicedesk' })
-    const lines = inject.transcript.map((l) => `  ${l}`).join('\n')
+    const lines = inject.transcript.map((l) => `  ${this.fill(l)}`).join('\n')
     return {
       id: `inj-${inject.id}`,
       at,
       channel: 'servicedesk',
       from: by.name,
       me: false,
-      text: `Telefoon van ${inject.caller} (${inject.callerRole}), voor het SOC. Wat er gezegd is:\n${lines}`,
+      text: `Telefoon van ${this.fill(inject.caller)} (${this.fill(inject.callerRole)}), voor het SOC. Wat er gezegd is:\n${lines}`,
       action: null,
     }
   }
@@ -238,14 +267,23 @@ export class ShiftRun {
                 .padStart(8, '0') + '-0000-4000-8000-000000000000',
             evaluate: () => [],
           }
+    const fillDeep = (v: unknown): unknown =>
+      typeof v === 'string'
+        ? this.fill(v)
+        : Array.isArray(v)
+          ? v.map(fillDeep)
+          : v && typeof v === 'object'
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillDeep(x)]))
+            : v
     const a: RuleAlert = {
       table: inject.table,
-      compromisedEntity: inject.compromisedEntity,
-      entities: inject.entities as Record<string, Value>[],
+      compromisedEntity: this.fill(inject.compromisedEntity),
+      entities: fillDeep(inject.entities) as Record<string, Value>[],
+      provider: inject.provider,
       startTime: this.shiftStart + (inject.startMin ?? inject.atMin - 5) * MINUTE,
       endTime: this.shiftStart + (inject.endMin ?? inject.atMin - 1) * MINUTE,
       count: inject.count,
-      description: inject.description,
+      description: inject.description ? this.fill(inject.description) : undefined,
       extended: inject.extended,
     }
     ds.raiseAlert(rule, a, at)
