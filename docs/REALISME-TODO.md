@@ -46,3 +46,11 @@ Uitkomst van de zelfcontrole na MP1: honderd willekeurige rijen per tabel geleze
 - De exfil is een enkele proxy-sessie van 180 MB in een keer. In het echt gaat dat vaak in brokken; een enkele grote POST is didactisch duidelijker en nog steeds plausibel.
 - Frictie 2b: de EDR-agent op JMP-01 "uit" is gemodelleerd als een bronuitval op DeviceProcessEvents voor die host, niet als een vlag in de CMDB-UI. De speler ziet de recon dus alleen in SecurityEvent 4688. De firewall-vertraging van 20 minuten geldt voor de hele CommonSecurityLog-tabel (firewall en proxy samen), niet alleen de proxy.
 - De Kerberos-tickets (4768/4769) op de DC bij de RDP zijn toegevoegd; of elke service-ticketaanvraag die een echte RDP-sessie genereert een-op-een klopt, is niet tegen een echte capture gecontroleerd.
+
+## Toegankelijkheid en unslop (MP7)
+
+- Toetsenbordfocus: een duidelijke accentring op `:focus-visible`, zodat muisklikken de rustige stijl houden maar tabben altijd zichtbaar is. De hele werkplek is zonder muis te bedienen; tabbladen sluiten kan nu ook met Enter of spatie.
+- Beweging: `prefers-reduced-motion` zet animaties en overgangen uit voor wie dat in het systeem heeft gekozen, zonder de toestandswijziging zelf te verliezen.
+- Contrast gemeten tegen WCAG AA: koptekst 14,7:1, labels en lopende tekst 6,2:1, knoppen 13,2:1. Allemaal boven de eis van 4,5:1 voor normale tekst.
+- Geluid: elke handeling is een losse tik van onder een kwart seconde; niets loopt door. Geen pop-ups, geen modale vensters; meldingen staan in de kamer en op papier, niet in een dialoog.
+- De zeven CERT-vragen, de L2-hints, de klokfactoren en de ruisverhouding staan op hun ontwerpwaarde. Afstellen gebeurt op de nulmeting met echte spelers; het protocol en de meetsjabloon staan in docs/PLAYTEST-1.md.

@@ -194,6 +194,8 @@ export function Workplace() {
         <button
           className={`wp-iconbtn${muted ? '' : ' on'}`}
           title={muted ? 'Geluid aan' : 'Geluid uit'}
+          aria-label={muted ? 'Geluid aan' : 'Geluid uit'}
+          aria-pressed={!muted}
           onClick={() => setMuted(!muted)}
         >
           {muted ? <Icon.mute /> : <Icon.sound />}
@@ -201,6 +203,8 @@ export function Workplace() {
         <button
           className={`wp-iconbtn${trainerOpen ? ' on' : ''}`}
           title="Trainer"
+          aria-label="Trainer"
+          aria-pressed={trainerOpen}
           onClick={() => setTrainerOpen(!trainerOpen)}
         >
           {clock.paused ? <Icon.play /> : <Icon.pause />}
@@ -290,9 +294,19 @@ export function Workplace() {
               {t !== 'incidents' && (
                 <span
                   className="x"
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Tab sluiten"
                   onClick={(e) => {
                     e.stopPropagation()
                     closeTab(t)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      closeTab(t)
+                    }
                   }}
                   title="Tab sluiten"
                 >

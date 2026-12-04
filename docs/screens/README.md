@@ -33,3 +33,4 @@ Gemaakt op 1440x900 met seed `docs-screens-1`, speler "Sam Testing", dienst dins
 | 22-debrief-velden.jpg        | debrief: per veld jouw tekst, wat mist en hoe een senior het schrijft              |
 | 23-trainer-tweede-scherm.jpg | tweede scherm (#trainer): klok, pauze, inject, notitie, journaal                   |
 | 24-dienst-b.jpg              | dienst B op niveau 2a: de dagdienst draait, de wachtrij vult zich                  |
+| 25-toetsenbordfocus.jpg      | toetsenbordfocus: de accentring op het bedieningselement dat focus heeft           |

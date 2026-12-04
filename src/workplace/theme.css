@@ -1359,3 +1359,28 @@ ul.plain li {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* Keyboard focus. Mouse clicks keep the quiet look; tabbing shows a clear ring
+   so the whole workplace can be worked without a mouse. */
+:where(button, a, input, textarea, select, [tabindex], .seg button, .tab, .wp-tab):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r);
+}
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  outline-offset: 0;
+}
+
+/* Some people turn animation down in their system. Honour it: keep the state
+   change, drop the movement so nothing slides or pulses. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

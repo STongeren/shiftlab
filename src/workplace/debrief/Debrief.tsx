@@ -97,9 +97,15 @@ export function Debrief() {
         />
       </div>
       <div className="toolbar">
-        <span className="seg">
+        <span className="seg" role="tablist" aria-label="Onderdelen van de debrief">
           {TABS.map(([id, label]) => (
-            <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'on' : ''}
+              onClick={() => setTab(id)}
+            >
               {label}
             </button>
           ))}
