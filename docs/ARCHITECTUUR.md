@@ -70,7 +70,7 @@ Shiftlab is een offline SOC-dienstsimulator. Een dienst is data; de motor speelt
 | Map | Inhoud |
 |---|---|
 | src/engine/generator | seeded PRNG, wereld, basisfrequenties, injects |
-| src/engine/kql | tokenizer, parser, evaluator, foutmeldingen |
+| src/engine/kql | tokenizer, parser, compiler met statische typen, evaluator, foutmeldingen in Sentinel-stijl (zie KQL.md) |
 | src/engine/clock | simtijd, factor, pauze, timers |
 | src/engine/state | onderzoeksstaat |
 | src/engine/grader | nakijker, score, debrief-opbouw |

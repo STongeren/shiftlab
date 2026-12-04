@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "format": "prettier --write",
-    "sample": "tsx scripts/sample.ts"
+    "sample": "tsx scripts/sample.ts",
+    "kql": "tsx scripts/kql-selfcheck.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

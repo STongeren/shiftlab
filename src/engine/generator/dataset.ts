@@ -13,7 +13,7 @@ import { networkSource } from './sources/network'
 import { signinSource } from './sources/signin'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
-import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row } from './types'
+import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row, type Value } from './types'
 import { buildWorld, type World } from './world'
 
 export const DEFAULT_SOURCES: Source[] = [
@@ -68,6 +68,8 @@ export class Dataset {
   private readonly firstBucket: number
   private readonly lastBucket: number
   private incidentCounter: number
+  /** Incidents that may still receive alerts: key rule id + entity. */
+  private readonly openIncidents = new Map<string, OpenIncident>()
   private decoysApplied = false
   private readonly decoys: Decoy[]
 
@@ -260,43 +262,22 @@ export class Dataset {
   private emitAlert(rule: Rule, a: RuleAlert, runTime: number, rng: Rng): void {
     const alertId = rng.uuid()
     const t = runTime + rng.int(5_000, 90_000)
+    // Like Sentinel's alert grouping: the same rule on the same entity within
+    // five hours lands in the open incident instead of a new one.
+    const groupKey = `${rule.id}|${a.compromisedEntity}`
+    const open = this.openIncidents.get(groupKey)
+    if (
+      open &&
+      t - open.created < INCIDENT_GROUP_WINDOW &&
+      (open.closedAt === null || t < open.closedAt)
+    ) {
+      this.emitAlertRow(rule, a, alertId, t)
+      this.groupAlert(open, alertId, a, t)
+      return
+    }
     const incidentNumber = this.incidentCounter++
     const incidentId = rng.uuid()
-    this.inject('SecurityAlert', t, {
-      AlertName: rule.name,
-      AlertSeverity: rule.severity,
-      AlertType: rule.id,
-      CompromisedEntity: a.compromisedEntity,
-      Description: a.description ?? rule.description,
-      DisplayName: rule.name,
-      Entities: a.entities,
-      ExtendedProperties: {
-        Query: rule.query,
-        'Query Period': '01:00:00',
-        'Trigger Operator': 'GreaterThan',
-        'Trigger Threshold': '0',
-        'Search Query Results Overall Count': String(a.count ?? 1),
-        'Analytic Rule Ids': `["${rule.ruleGuid}"]`,
-        'Alert generation status': 'Full alert created',
-        'Data Sources': `["${a.table}"]`,
-        ...(a.extended ?? {}),
-      },
-      ProductName: 'Azure Sentinel',
-      ProviderName: 'ASI Scheduled Alerts',
-      RemediationSteps: '',
-      StartTime: a.startTime,
-      EndTime: a.endTime,
-      ProcessingEndTime: t,
-      Status: 'New',
-      SystemAlertId: alertId,
-      Tactics: rule.tactics.join(', '),
-      Techniques: rule.techniques.join(', '),
-      VendorName: 'Microsoft',
-      VendorOriginalId: alertId,
-      IsIncident: false,
-      ConfidenceLevel: 'Unknown',
-      ConfidenceScore: null,
-    })
+    this.emitAlertRow(rule, a, alertId, t)
     // Like Sentinel, SecurityIncident gets one row per modification. Analysts
     // read it with arg_max(TimeGenerated, *) by IncidentNumber.
     const created = t + 2000
@@ -336,7 +317,21 @@ export class Dataset {
       ModifiedBy: 'Incident creation',
       Tasks: [],
     }
-    this.inject('SecurityIncident', created, { ...incident })
+    const tracked: OpenIncident = {
+      incidentNumber,
+      created,
+      closedAt: null,
+      alertIds: [alertId],
+      base: incident,
+      rows: [],
+      pickedAt: null,
+      owner: null,
+    }
+    tracked.rows.push({
+      at: created,
+      row: this.inject('SecurityIncident', created, { ...incident }),
+    })
+    this.openIncidents.set(groupKey, tracked)
     // Incidents from earlier shifts were handled by the analysts on duty then.
     const handled = created < this.shiftStart - 3 * HOUR && rng.chance(0.9)
     if (handled) {
@@ -349,12 +344,17 @@ export class Dataset {
         userPrincipalName: analyst.upn,
       }
       const picked = created + rng.int(5 * MINUTE, 90 * MINUTE)
-      this.inject('SecurityIncident', picked, {
-        ...incident,
-        Status: 'Active',
-        Owner: owner,
-        LastModifiedTime: picked,
-        ModifiedBy: analyst.upn,
+      tracked.pickedAt = picked
+      tracked.owner = owner
+      tracked.rows.push({
+        at: picked,
+        row: this.inject('SecurityIncident', picked, {
+          ...incident,
+          Status: 'Active',
+          Owner: owner,
+          LastModifiedTime: picked,
+          ModifiedBy: analyst.upn,
+        }),
       })
       const closed = picked + rng.int(10 * MINUTE, 4 * HOUR)
       const verdict: [string, string, string] = a.noise
@@ -415,27 +415,31 @@ export class Dataset {
               15,
             ],
           ] as const)
-      this.inject('SecurityIncident', closed, {
-        ...incident,
-        Status: 'Closed',
-        Owner: owner,
-        LastModifiedTime: closed,
-        ClosedTime: closed,
-        ModifiedBy: analyst.upn,
-        Classification: verdict[0],
-        ClassificationReason: verdict[1],
-        ClassificationComment: verdict[2],
-        Comments: [
-          {
-            message: verdict[2],
-            author: { name: analyst.displayName, email: analyst.email },
-            createdTimeUtc: closed,
+      tracked.closedAt = closed
+      tracked.rows.push({
+        at: closed,
+        row: this.inject('SecurityIncident', closed, {
+          ...incident,
+          Status: 'Closed',
+          Owner: owner,
+          LastModifiedTime: closed,
+          ClosedTime: closed,
+          ModifiedBy: analyst.upn,
+          Classification: verdict[0],
+          ClassificationReason: verdict[1],
+          ClassificationComment: verdict[2],
+          Comments: [
+            {
+              message: verdict[2],
+              author: { name: analyst.displayName, email: analyst.email },
+              createdTimeUtc: closed,
+            },
+          ],
+          AdditionalData: {
+            ...(incident.AdditionalData as Record<string, unknown>),
+            commentsCount: 1,
           },
-        ],
-        AdditionalData: {
-          ...(incident.AdditionalData as Record<string, unknown>),
-          commentsCount: 1,
-        },
+        }),
       })
     }
     if (a.noise && created >= this.shiftStart - 3 * HOUR) {
@@ -449,6 +453,92 @@ export class Dataset {
       })
     }
   }
+
+  private emitAlertRow(rule: Rule, a: RuleAlert, alertId: string, t: number): void {
+    this.inject('SecurityAlert', t, {
+      AlertName: rule.name,
+      AlertSeverity: rule.severity,
+      AlertType: rule.id,
+      CompromisedEntity: a.compromisedEntity,
+      Description: a.description ?? rule.description,
+      DisplayName: rule.name,
+      // Sentinel stores Entities and ExtendedProperties as JSON text; analysts open them with todynamic().
+      Entities: JSON.stringify(a.entities.map((e, i) => ({ $id: String(i + 2), ...e }))),
+      ExtendedProperties: JSON.stringify({
+        Query: rule.query,
+        'Query Period': '01:00:00',
+        'Trigger Operator': 'GreaterThan',
+        'Trigger Threshold': '0',
+        'Search Query Results Overall Count': String(a.count ?? 1),
+        'Analytic Rule Ids': `["${rule.ruleGuid}"]`,
+        'Alert generation status': 'Full alert created',
+        'Data Sources': `["${a.table}"]`,
+        ...(a.extended ?? {}),
+      }),
+      ProductName: 'Azure Sentinel',
+      ProviderName: 'ASI Scheduled Alerts',
+      RemediationSteps: '',
+      StartTime: a.startTime,
+      EndTime: a.endTime,
+      ProcessingEndTime: t,
+      Status: 'New',
+      SystemAlertId: alertId,
+      Tactics: rule.tactics.join(', '),
+      Techniques: rule.techniques.join(', '),
+      VendorName: 'Microsoft',
+      VendorOriginalId: alertId,
+      IsIncident: false,
+      ConfidenceLevel: 'Unknown',
+      ConfidenceScore: null,
+    })
+  }
+
+  /** Add an alert to an existing incident: a new modification row now, and the later rows get the alert too. */
+  private groupAlert(open: OpenIncident, alertId: string, a: RuleAlert, t: number): void {
+    open.alertIds.push(alertId)
+    const at = t + 2000
+    const lastActivity = Math.max(open.base.LastActivityTime as number, a.endTime)
+    const alertIds = [...open.alertIds]
+    const withCount = (data: Value): Value => ({
+      ...(data as Record<string, Value>),
+      alertsCount: alertIds.length,
+    })
+    // Rows that describe a later state must include this alert as well.
+    for (const r of open.rows) {
+      if (r.at <= at) continue
+      r.row.AlertIds = [...alertIds]
+      r.row.LastActivityTime = lastActivity
+      r.row.AdditionalData = withCount(r.row.AdditionalData)
+    }
+    open.base.AlertIds = alertIds
+    open.base.LastActivityTime = lastActivity
+    open.base.AdditionalData = withCount(open.base.AdditionalData)
+    const active = open.pickedAt !== null && at >= open.pickedAt
+    const row = this.inject('SecurityIncident', at, {
+      ...open.base,
+      AlertIds: [...alertIds],
+      Status: active ? 'Active' : 'New',
+      Owner: active ? open.owner : open.base.Owner,
+      LastModifiedTime: at,
+      ModifiedBy: 'Incident creation',
+    })
+    open.rows.push({ at, row })
+  }
+}
+
+/** Sentinel's default grouping window for alerts of one rule on one entity. */
+const INCIDENT_GROUP_WINDOW = 5 * HOUR
+
+interface OpenIncident {
+  incidentNumber: number
+  created: number
+  closedAt: number | null
+  pickedAt: number | null
+  owner: Value | null
+  alertIds: string[]
+  /** The incident as created; later rows are derived from it. */
+  base: Row
+  rows: { at: number; row: Row }[]
 }
 
 export { SCHEMA_BY_NAME }
