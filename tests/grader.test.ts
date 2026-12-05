@@ -353,4 +353,62 @@ describe('colleagues with investigation state', () => {
     expect(plan.some((p) => /over|pak|neem/i.test(p.text))).toBe(true)
     expect(plan.every((p) => !/^- /m.test(p.text))).toBe(true)
   })
+
+  const ask = (channel: ChatMessage['channel'], text: string, id: string): ChatMessage => ({
+    id,
+    at: START + 30 * MINUTE,
+    channel,
+    from: 'Sam',
+    me: true,
+    text,
+    action: null,
+  })
+  const tickets = {
+    state: deriveState([]),
+    hints: true,
+    lookupTicket: (id: string) =>
+      id === 'CHG-26-1188'
+        ? {
+            summary: 'Wijziging: herstart SQL Server op SQL-03',
+            transcript: 'Goedgekeurd door wachtdienst. Uitvoerder Bas Dijkstra.',
+          }
+        : null,
+  }
+
+  it('a colleague who says they will look comes back, with the ticket if one was named', () => {
+    const plan = replyPlan(
+      roster,
+      ask('noc', 'Klopt CHG-26-1188 voor de herstart op SQL-03?', 'q1'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan).toHaveLength(2)
+    expect(plan[1].delayMs).toBeGreaterThan(plan[0].delayMs)
+    expect(plan[1].text).toMatch(/CHG-26-1188 staat erin/)
+    expect(plan[1].text).toMatch(/Uitvoerder Bas Dijkstra/)
+  })
+
+  it('a change number that does not exist is said out loud', () => {
+    const plan = replyPlan(
+      roster,
+      ask('noc-change', 'Is CHG-26-9999 vannacht goedgekeurd?', 'q2'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan[1].text).toMatch(/CHG-26-9999 kan ik niet vinden/)
+  })
+
+  it('a question in #cert-oncall points to Escaleren instead of a promise', () => {
+    const plan = replyPlan(
+      roster,
+      ask('cert', 'Mag ik je iets vragen?', 'q3'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan).toHaveLength(1)
+    expect(plan[0].text).toMatch(/Escaleren/)
+  })
 })

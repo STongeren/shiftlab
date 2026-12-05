@@ -346,11 +346,15 @@ export function patchIncident(
   by: Player,
 ): Row {
   const base = { ...inc.row }
+  // Two changes never share a millisecond: with the clock paused, assign and
+  // close would otherwise tie, and arg_max(TimeGenerated, *) could show either.
+  const at = Math.max(now, Number(base.TimeGenerated) + 1, Number(base.LastModifiedTime) + 1)
+  now = at
   const row: Row = {
     ...base,
-    TimeGenerated: now,
-    _IngestionTime: now,
-    LastModifiedTime: now,
+    TimeGenerated: at,
+    _IngestionTime: at,
+    LastModifiedTime: at,
     ModifiedBy: by.upn,
   }
   if (patch.status) row.Status = patch.status

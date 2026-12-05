@@ -303,6 +303,14 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           )
         )
       },
+      lookupTicket: (id) => {
+        // what the colleague can see in the ITSM tool right now
+        const t = now()
+        const row = s.dataset
+          .rows('ServiceDesk_CL', s.dataset.rangeStart, t + 1, t)
+          .find((r) => String(r.TicketId).toUpperCase() === id.toUpperCase())
+        return row ? { summary: String(row.Summary), transcript: String(row.Transcript) } : null
+      },
     })
     const a = message.action
     if (message.channel === 'cert' && a?.kind === 'escalate') {

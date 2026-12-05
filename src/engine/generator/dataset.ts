@@ -83,6 +83,7 @@ export class Dataset {
   private readonly openIncidents = new Map<string, OpenIncident>()
   /** The latest row an analyst wrote per incident number (via injectRaw). */
   private readonly incidentChanges = new Map<number, Row>()
+  private readonly incidentsByNumber = new Map<number, OpenIncident>()
   private decoysApplied = false
   private readonly decoys: Decoy[]
   /** Source outages: rows in the window never arrive. */
@@ -291,8 +292,87 @@ export class Dataset {
       const prev = this.incidentChanges.get(row.IncidentNumber)
       if (!prev || Number(prev.TimeGenerated) <= Number(row.TimeGenerated))
         this.incidentChanges.set(row.IncidentNumber, row)
+      const open = this.incidentsByNumber.get(row.IncidentNumber)
+      if (open) this.afterAnalystChange(open, row)
     }
     return row
+  }
+
+  /**
+   * The generator runs ahead of the clock: alerts of the coming hour may already
+   * be grouped into this incident. Rows it wrote for later than the analyst's
+   * change must follow that change.
+   */
+  private afterAnalystChange(open: OpenIncident, change: Row): void {
+    const t = Number(change.TimeGenerated)
+    const future = open.rows.filter((r) => r.at > t)
+    if (!future.length) return
+    if (change.Status !== 'Closed') {
+      for (const { row } of future) {
+        for (const k of [
+          'Status',
+          'Owner',
+          'Severity',
+          'Classification',
+          'ClassificationReason',
+          'ClassificationComment',
+          'Comments',
+          'Labels',
+        ])
+          row[k] = change[k]
+        row.AdditionalData = {
+          ...(row.AdditionalData as Record<string, Value>),
+          commentsCount: (change.AdditionalData as Record<string, Value> | undefined)
+            ?.commentsCount as Value,
+        }
+      }
+      return
+    }
+    // Closed: Sentinel groups into open incidents only, so the alerts after the
+    // close make a new incident. The rows already written become that incident.
+    open.closedAt = t
+    open.rows = open.rows.filter((r) => r.at <= t)
+    const had = new Set(asIds(change.AlertIds))
+    const number = this.incidentCounter++
+    const name = new Rng(`${this.seed}:regroup:${open.incidentNumber}:${t}`).uuid()
+    const created = future[0].at
+    let ids: string[] = []
+    for (const { row } of future) {
+      ids = asIds(row.AlertIds).filter((id) => !had.has(id))
+      Object.assign(row, {
+        IncidentName: name,
+        IncidentNumber: number,
+        ProviderIncidentId: String(number),
+        Status: 'New',
+        Owner: { objectId: null, email: null, assignedTo: null, userPrincipalName: null },
+        Classification: '',
+        ClassificationReason: '',
+        ClassificationComment: '',
+        Comments: [],
+        Labels: [],
+        ClosedTime: null,
+        CreatedTime: created,
+        AlertIds: ids,
+        AdditionalData: {
+          ...(row.AdditionalData as Record<string, Value>),
+          alertsCount: ids.length,
+          commentsCount: 0,
+        },
+      })
+    }
+    const fresh: OpenIncident = {
+      incidentNumber: number,
+      created,
+      closedAt: null,
+      pickedAt: null,
+      owner: null,
+      alertIds: ids,
+      base: { ...future[0].row },
+      rows: future,
+      groupKey: open.groupKey,
+    }
+    this.incidentsByNumber.set(number, fresh)
+    if (this.openIncidents.get(open.groupKey) === open) this.openIncidents.set(open.groupKey, fresh)
   }
 
   addTruth(label: TruthLabel): void {
@@ -454,7 +534,9 @@ export class Dataset {
       rows: [],
       pickedAt: null,
       owner: null,
+      groupKey,
     }
+    this.incidentsByNumber.set(incidentNumber, tracked)
     const first = this.inject('SecurityIncident', created, { ...incident })
     // Sentinel makes the incident out of the alert: it never shows up before its alert does
     const alertIn = alertRow[INGESTION_COLUMN] as number
@@ -731,6 +813,12 @@ interface OpenIncident {
   /** The incident as created; later rows are derived from it. */
   base: Row
   rows: { at: number; row: Row }[]
+  /** Rule and entity: where the next alert of the same kind would be grouped. */
+  groupKey: string
+}
+
+function asIds(v: Value | undefined): string[] {
+  return Array.isArray(v) ? v.map(String) : []
 }
 
 export { SCHEMA_BY_NAME }

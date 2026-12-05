@@ -260,11 +260,12 @@ export const DnsEvents = schema('DnsEvents', {
   QueryType: s,
   IPAddresses: s,
   Result: s,
+  ResultCode: i,
   SubType: s,
   EventId: i,
   MaliciousIP: s,
   IndicatorThreatType: s,
-  Severity: s,
+  Severity: i,
   ThreatDescription: s,
   Confidence: s,
 })

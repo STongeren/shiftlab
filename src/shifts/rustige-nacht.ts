@@ -62,11 +62,28 @@ function takeoverTrail(c: ScriptCtx): void {
         : `10.10.${swap.rng.int(30, 34)}.${swap.rng.int(2, 250)}`,
     })
   }
+  const imsi = `20499${swap.rng.digits(10)}`
+  const oldIccid = `893199${swap.rng.digits(13)}`
+  const newIccid = `893199${swap.rng.digits(13)}`
+  // The business line is a customer record of its own in the CRM (the company's
+  // business account), so the customer file finds it like the audit rows do.
+  if (!c.world.customers.some((x) => x.msisdn === c.cast.victimMsisdn))
+    c.world.customers.push({
+      id: c.cast.bizAccount,
+      name: `Noordkabel zakelijk, gebruiker ${e.displayName}`,
+      msisdn: c.cast.victimMsisdn,
+      imsi,
+      iccid: newIccid,
+      plan: 'Zakelijk Onbeperkt',
+      portalAccount: false,
+      email: e.email,
+      city: 'Utrecht',
+    })
   swap.emit('SimChange_CL', at(-397), {
     Msisdn: c.cast.victimMsisdn,
-    Imsi: `20499${swap.rng.digits(10)}`,
-    OldIccid: `893199${swap.rng.digits(13)}`,
-    NewIccid: `893199${swap.rng.digits(13)}`,
+    Imsi: imsi,
+    OldIccid: oldIccid,
+    NewIccid: newIccid,
     ChangeType: 'SimSwap',
     Channel: 'phone',
     AgentId: c.cast.swapAgent,

@@ -52,6 +52,7 @@ export function datasetTables(
       return Object.entries(schema.columns).map(([n, t]) => ({ name: n, type: kqlType(t) }))
     },
     rows: (name) => dataset.rows(name, from, to + 1, now) as KRow[],
+    allRows: (name) => dataset.rows(name, dataset.rangeStart, now + 1, now) as KRow[],
   }
 }
 

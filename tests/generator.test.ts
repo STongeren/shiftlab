@@ -513,6 +513,34 @@ describe('rules, decoys and truth', () => {
   })
 })
 
+describe('watchlists and the time picker', () => {
+  it('_GetWatchlist ignores the time range, like Sentinel', () => {
+    const ds = build('watchlist-range')
+    const now = SHIFT + 30 * 60_000
+    ds.ensure(now)
+    const r = runQuery(`_GetWatchlist('Admins') | take 3`, {
+      dataset: ds,
+      now,
+      timeRange: { from: now - 3600_000, to: now },
+    })
+    expect(r.rows.length).toBeGreaterThan(0)
+    // the raw table still follows the picker
+    const raw = runQuery(`Watchlist | count`, {
+      dataset: ds,
+      now,
+      timeRange: { from: now - 3600_000, to: now },
+    })
+    expect(Number(raw.rows[0].Count)).toBe(0)
+  })
+
+  it('DnsEvents carries ResultCode 3 for a Name Error and 0 for Success', () => {
+    const ds = build('dns-code')
+    const rows = ds.rows('DnsEvents', ds.shiftStart - 3600_000, ds.shiftStart)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const r of rows) expect(r.ResultCode).toBe(r.Result === 'Name Error' ? 3 : 0)
+  })
+})
+
 describe('call-centre desks', () => {
   it('an agent works from one desk IP per day', () => {
     const ds = build('desks', { fullHistoryHours: 24, thinHistoryDays: 0, density: 1 })
@@ -586,6 +614,67 @@ describe('alert grouping after the analyst acted', () => {
     expect(now.Status).toBe('Active')
     expect(now.Owner).toEqual(owner)
     expect((now.AlertIds as string[]).length).toBe(2)
+  })
+
+  it('also fixes rows the generator wrote ahead of the clock', () => {
+    const ds = build('grouping-ahead', { fullHistoryHours: 1, thinHistoryDays: 0 })
+    const rule = ds.rules[0]
+    const m = (min: number) => ds.shiftStart + min * 60_000
+    const alert = (min: number, entity: string) => ({
+      table: 'SecurityEvent',
+      compromisedEntity: entity,
+      entities: [{ Type: 'host', HostName: entity }],
+      startTime: m(min - 5),
+      endTime: m(min - 1),
+    })
+    const rowsOf = (entity: string) =>
+      ds.table('SecurityIncident').rows.filter((r) => {
+        const ids = new Set(r.AlertIds as string[])
+        return ds
+          .table('SecurityAlert')
+          .rows.some((a) => a.CompromisedEntity === entity && ids.has(String(a.SystemAlertId)))
+      })
+    const latest = (rows: ReturnType<typeof rowsOf>, n: number) =>
+      rows
+        .filter((r) => r.IncidentNumber === n)
+        .reduce((a, b) => (Number(b.LastModifiedTime) >= Number(a.LastModifiedTime) ? b : a))
+    // both alerts exist before the analyst acts, as with the first hour of a shift
+    ds.raiseAlert(rule, alert(10, 'ahead-closed'), m(10))
+    ds.raiseAlert(rule, alert(70, 'ahead-closed'), m(70))
+    ds.raiseAlert(rule, alert(11, 'ahead-owned'), m(11))
+    ds.raiseAlert(rule, alert(71, 'ahead-owned'), m(71))
+    const closed = rowsOf('ahead-closed')[0]
+    const n1 = closed.IncidentNumber as number
+    ds.injectRaw('SecurityIncident', {
+      ...closed,
+      TimeGenerated: m(20),
+      _IngestionTime: m(20),
+      LastModifiedTime: m(20),
+      Status: 'Closed',
+      ClosedTime: m(20),
+    })
+    const after = rowsOf('ahead-closed')
+    expect(latest(after, n1).Status).toBe('Closed')
+    const others = new Set(after.map((r) => r.IncidentNumber as number).filter((n) => n !== n1))
+    expect(others.size).toBe(1)
+    const n2 = [...others][0]
+    expect(latest(after, n2).Status).toBe('New')
+    expect((latest(after, n2).AlertIds as string[]).length).toBe(1)
+
+    const owned = rowsOf('ahead-owned')[0]
+    const owner = { assignedTo: 'Robin Smit', userPrincipalName: 'robin.smit@noordkabel.example' }
+    ds.injectRaw('SecurityIncident', {
+      ...owned,
+      TimeGenerated: m(20),
+      _IngestionTime: m(20),
+      LastModifiedTime: m(20),
+      Status: 'Active',
+      Owner: owner,
+    })
+    const o = latest(rowsOf('ahead-owned'), owned.IncidentNumber as number)
+    expect(o.Status).toBe('Active')
+    expect(o.Owner).toEqual(owner)
+    expect((o.AlertIds as string[]).length).toBe(2)
   })
 })
 
