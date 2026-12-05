@@ -30,7 +30,7 @@ Functie `SysmonEvent()` geeft Event met Source Sysmon terug met de EventData al 
 
 ### SigninLogs
 
-Entra ID interactieve aanmeldingen. Kolommen: TimeGenerated, Id, CorrelationId, UserPrincipalName, UserDisplayName, UserId, AppDisplayName, AppId, ResourceDisplayName, IPAddress, Location, LocationDetails (dynamic: city, state, countryOrRegion, geoCoordinates), ResultType (string), ResultDescription, ResultSignature, Status (dynamic: errorCode, failureReason, additionalDetails), DeviceDetail (dynamic: deviceId, displayName, operatingSystem, browser, isCompliant, isManaged, trustType), MfaDetail (dynamic: authMethod, authDetail), AuthenticationDetails (dynamic array: authenticationStepDateTime, authenticationMethod, authenticationMethodDetail, succeeded, authenticationStepResultDetail, authenticationStepRequirement), AuthenticationRequirement, ConditionalAccessStatus, ConditionalAccessPolicies (dynamic), RiskLevelDuringSignIn, RiskLevelAggregated, RiskState, RiskDetail, RiskEventTypes_V2 (dynamic), ClientAppUsed, UserAgent, IsInteractive (bool), NetworkLocationDetails (dynamic).
+Entra ID interactieve aanmeldingen. Kolommen: TimeGenerated, Id, CorrelationId, SessionId, UserPrincipalName, UserDisplayName, UserId, AppDisplayName, AppId, ResourceDisplayName, IPAddress, Location, LocationDetails (dynamic: city, state, countryOrRegion, geoCoordinates), ResultType (string), ResultDescription, ResultSignature, Status (dynamic: errorCode, failureReason, additionalDetails), DeviceDetail (dynamic: deviceId, displayName, operatingSystem, browser, isCompliant, isManaged, trustType), MfaDetail (dynamic: authMethod, authDetail), AuthenticationDetails (dynamic array: authenticationStepDateTime, authenticationMethod, authenticationMethodDetail, succeeded, authenticationStepResultDetail, authenticationStepRequirement), AuthenticationRequirement, ConditionalAccessStatus, ConditionalAccessPolicies (dynamic), RiskLevelDuringSignIn, RiskLevelAggregated, RiskState, RiskDetail, RiskEventTypes_V2 (dynamic), ClientAppUsed, UserAgent, IsInteractive (bool), NetworkLocationDetails (dynamic).
 
 ResultType in v1: "0" succes, "50126" fout wachtwoord, "50053" vergrendeld, "50057" uitgeschakeld, "50074" MFA vereist, "50076" MFA vereist door beleid, "500121" MFA mislukt of niet beantwoord, "53003" geblokkeerd door Conditional Access, "50158" extra verificatie nodig.
 
@@ -131,9 +131,21 @@ Servicedesk-tickets en gespreksnotities. Kolommen: TimeGenerated, TicketId, Chan
 
 Geen CDR-tabel: toegang tot verkeersgegevens is gereguleerd en loopt buiten de SOC-werkplek om.
 
+### AADNonInteractiveUserSignInLogs
+
+Aanmeldingen zonder iemand achter het toetsenbord: Outlook, Teams en OneDrive die hun token verversen. Dezelfde kolommen als SigninLogs, plus IncomingTokenType (refreshToken, primaryRefreshToken), UniqueTokenIdentifier, SignInEventTypes (`["nonInteractiveUser"]`), ProcessingTimeInMs en TenantId. Anders dan in SigninLogs zijn alle detailkolommen hier tekst, zoals in Sentinel: DeviceDetail, LocationDetails, Status, MfaDetail, AuthenticationDetails, ConditionalAccessPolicies, NetworkLocationDetails en RiskEventTypes_V2. Wie `LocationDetails.city` typt, krijgt de fout van Kusto; `parse_json(LocationDetails).city` werkt. IsInteractive is false.
+
+SessionId is per persoon per dag gelijk aan die van de interactieve aanmelding: zo leg je een verversing naast de aanmelding die de sessie begon. Volume: ongeveer anderhalf keer SigninLogs. In een echte tenant is het tien keer of meer; hier minder, zodat een dienst in seconden laadt.
+
+ResultType: "0", "70044" (sessie verlopen door aanmeldfrequentie), "50133" (sessie ongeldig na wachtwoordwijziging), "50173" (token ingetrokken).
+
+### AADUserRiskEvents
+
+Detecties van Identity Protection per gebruiker: Id, RequestId, CorrelationId, UserId, UserPrincipalName, UserDisplayName, RiskEventType, RiskLevel, RiskState, RiskDetail, DetectionTimingType (realtime of offline), Source, Activity, ActivityDateTime, DetectedDateTime, LastUpdatedDateTime, IpAddress, Location (dynamic), AdditionalInfo (dynamic), TokenIssuerType, OperationName, TenantId. TimeGenerated is wanneer de detectie geschreven is; bij offline detecties is dat uren na ActivityDateTime. In de ruis: unfamiliarFeatures (laag, realtime) bij aanmeldingen in het buitenland. In Vrijdagmiddag: anomalousToken (medium, offline) voor het hergebruikte token.
+
 ## Niet in v1
 
-AADNonInteractiveUserSignInLogs, ThreatIntelligenceIndicator, ASIM-functies. Zie ONTWERP.md "Open keuzes".
+ThreatIntelligenceIndicator, ASIM-functies. Zie ONTWERP.md "Open keuzes".
 
 ## Watchlist
 

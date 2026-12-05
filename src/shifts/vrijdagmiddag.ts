@@ -39,6 +39,15 @@ const PROXY_LOCATION = {
   lon: 8.6821,
 }
 
+// A rented server close to home, so the country column alone gives nothing away.
+const REPLAY_LOCATION = {
+  city: 'Amsterdam',
+  state: 'Noord-Holland',
+  country: 'NL',
+  lat: 52.3676,
+  lon: 4.9041,
+}
+
 function emp(c: ScriptCtx, upn: string): Employee {
   return c.world.employeeByUpn.get(upn)!
 }
@@ -127,6 +136,8 @@ function attack(c: ScriptCtx): void {
   // 11:50: the password and the MFA approval go through the proxy. The log shows the proxy's address,
   // no device, and a location the victim has never been.
   const exo = signin.APPS.find(([a]) => a.name === 'Office 365 Exchange Online')![0]
+  // The session the proxy's sign-in starts. Every later use of the stolen token carries the same id.
+  const session = c.rng.uuid()
   const viaProxy = c.ctx('proxy-signin', at(-70))
   viaProxy.emit(
     'SigninLogs',
@@ -141,6 +152,7 @@ function attack(c: ScriptCtx): void {
       risk: 'none',
       at: at(-70),
       location: PROXY_LOCATION,
+      sessionId: session,
     }),
   )
 
@@ -149,9 +161,43 @@ function attack(c: ScriptCtx): void {
   for (const rcpt of recipients)
     mail.emitPostDelivery(zap, at(-52, c.rng.int(0, 40)), rows.get(rcpt.upn)!, 'Phish ZAP')
 
-  // From 12:14 the stolen session reads along from another address. No sign-in row: a replayed
-  // token does not sign in interactively, it only shows up where the mailbox is used.
-  const session = c.rng.uuid()
+  // From 12:14 the stolen session reads along from another address. No interactive sign-in: the
+  // replayed token shows up in AADNonInteractiveUserSignInLogs, with the proxy's SessionId, from
+  // an address with no device, and where the mailbox is used.
+  const owa = signin.NI_APPS.find(([a]) => a.name === 'One Outlook Web')![0]
+  for (const min of [-46, -41, -38, 30, 34]) {
+    const t = at(min)
+    const ctx = c.ctx(`replay:${min}`, t)
+    ctx.emit(
+      'AADNonInteractiveUserSignInLogs',
+      t,
+      signin.nonInteractiveRow(ctx, victim, {
+        ip: replayIp,
+        at: t,
+        app: owa,
+        sessionId: session,
+        noDevice: true,
+        userAgent: office.OWA_UA,
+        location: REPLAY_LOCATION,
+      }),
+    )
+  }
+  // Identity Protection sees the token used from a second place, hours later (offline detection).
+  const detected = at(52)
+  const risk = c.ctx('risk', detected)
+  risk.emit(
+    'AADUserRiskEvents',
+    detected,
+    signin.riskEventRow(risk, victim, {
+      type: 'anomalousToken',
+      level: 'medium',
+      timing: 'offline',
+      ip: replayIp,
+      activityAt: at(-46),
+      detectedAt: detected,
+      location: REPLAY_LOCATION,
+    }),
+  )
   // on 2b the whole audit log runs late; elsewhere the rule arrives in about twenty minutes
   const audit =
     c.level === '2b' ? c.ctx('audit', at(-46)) : withDelay(c, c.ctx('audit', at(-46)), 24, 2)
@@ -212,6 +258,13 @@ function ownDay(c: ScriptCtx, e: Employee, label: string): void {
     const t = c.shiftStart + min * MINUTE + c.rng.int(0, 59_000)
     const ctx = c.ctx(`${label}:${min}`, t)
     office.emitMailAccess(ctx, t, e, ip, c.rng.chance(0.85) ? 'outlook' : 'mobile')
+    // Outlook on the laptop refreshes its token now and then: the normal picture to hold the replay against
+    if (ctx.rng.chance(0.35))
+      ctx.emit(
+        'AADNonInteractiveUserSignInLogs',
+        t + 2000,
+        signin.nonInteractiveRow(ctx, e, { ip, at: t + 2000, app: signin.NI_APPS[0][0] }),
+      )
   }
   for (let i = 0; i < 6; i++) {
     const t = c.shiftStart + c.rng.int(-270, 230) * MINUTE + c.rng.int(0, 59_000)
@@ -353,6 +406,7 @@ De klok loopt sneller dan de wandklok: op de rondleiding twee keer, op niveau 1 
           evidence: [
             { table: 'UrlClickEvents', column: 'AccountUpn', value: '{victim}' },
             { table: 'SigninLogs', column: 'IPAddress', value: '{proxyIp}' },
+            { table: 'AADNonInteractiveUserSignInLogs', column: 'IPAddress', value: '{replayIp}' },
           ],
         },
         {
@@ -885,7 +939,7 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
         },
       ],
       senior:
-        'OfficeActivity (New-InboxRule, MailItemsAccessed, Send en SoftDelete vanaf {replayIp}), SigninLogs (succes vanaf {proxyIp}), UrlClickEvents, EmailEvents en EmailPostDeliveryEvents (Phish ZAP).',
+        'OfficeActivity (New-InboxRule, MailItemsAccessed, Send en SoftDelete vanaf {replayIp}), SigninLogs (succes vanaf {proxyIp}), AADNonInteractiveUserSignInLogs (het token vanaf {replayIp}, zelfde SessionId), UrlClickEvents, EmailEvents en EmailPostDeliveryEvents (Phish ZAP).',
     },
     {
       field: 'ticket.nextStep',
@@ -1053,6 +1107,11 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       },
       {
         window: 'logs',
+        task: 'Draai een query op AADNonInteractiveUserSignInLogs voor dat account: vanaf welk ander IP werd het token gebruikt? Vergelijk SessionId met de proxy-aanmelding.',
+        done: { kind: 'logs.run', text: 'AADNonInteractiveUserSignInLogs' },
+      },
+      {
+        window: 'logs',
         task: 'Draai een query op OfficeActivity voor dat account: welke postvakregel zette de aanvaller neer, en vanaf welk IP?',
         done: { kind: 'logs.run', text: 'OfficeActivity' },
       },
@@ -1103,7 +1162,16 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
         query: `SigninLogs
 | where TimeGenerated > ago(6h)
 | where ResultType == "0" and IPAddress startswith "203.0.113."
-| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, DeviceDetail`,
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, SessionId, DeviceDetail`,
+      },
+      {
+        table: 'AADNonInteractiveUserSignInLogs',
+        title: 'Token zonder aanmelding',
+        query: `AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(6h)
+| where IPAddress startswith "203.0.113."
+| extend Device = tostring(parse_json(DeviceDetail).displayName)
+| project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, SessionId, Device, IncomingTokenType`,
       },
       {
         table: 'OfficeActivity',

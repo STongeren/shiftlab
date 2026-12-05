@@ -167,6 +167,8 @@ Hoe de matcher kijkt:
 - `detail` vergelijkt velden in de details, en bij chatverzoeken ook in de actie zelf: `{ kind: 'chat.noc-request', detail: { subtype: 'isolate' } }`.
 - `text` zoekt in het label en de details, hoofdletterongevoelig. Een lijst betekent: een van deze. Handelingen op een incident dragen de titel van dat incident mee (`incidentTitle`), dus `{ kind: 'incident.close', text: 'domain controller', detail: { classification: 'BenignPositive' } }` raakt alleen het sluiten van dat incident, ook al verschilt het nummer per seed.
 
+Een `match.text` zoekt zonder hoofdletters en moet aan het begin van een woord staan: `SigninLogs` telt niet voor een query op `AADNonInteractiveUserSignInLogs`. Wil je die tabel, noem hem dan voluit.
+
 Kan een handeling op twee goede manieren, dan zet je de tweede in `also`: `{ match: { kind: 'logs.run', text: 'SimChange_CL' }, also: [{ kind: 'chat.fraud-request', detail: { subtype: 'sim' } }] }`. Zelf in de tabel kijken of het de fraudedesk vragen telt dan allebei. Ontbreekt de bron op een frictieniveau, maak dan een aparte handeling voor dat niveau zonder de query: een lege tabel nakijken is daar geen werk.
 
 `why` is wat de speler leest als de handeling gemist is. Geen rood kruis zonder uitleg. Met `forbidden: true` beschrijf je wat niet mag (een klantdossier openen zonder incident); doen kost dan het gewicht.

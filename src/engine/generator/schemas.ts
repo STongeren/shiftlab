@@ -76,6 +76,7 @@ export const Event = schema('Event', {
 export const SigninLogs = schema('SigninLogs', {
   Id: s,
   CorrelationId: s,
+  SessionId: s,
   UserPrincipalName: s,
   UserDisplayName: s,
   UserId: s,
@@ -104,6 +105,47 @@ export const SigninLogs = schema('SigninLogs', {
   UserAgent: s,
   IsInteractive: b,
   NetworkLocationDetails: d,
+})
+
+// Token refreshes and other sign-ins without a person at the keyboard. The columns of SigninLogs,
+// but every detail column arrives as a string: parse_json() before dot notation works.
+export const AADNonInteractiveUserSignInLogs = schema('AADNonInteractiveUserSignInLogs', {
+  ...Object.fromEntries(
+    Object.entries(SigninLogs.columns)
+      .filter(([k]) => !(k in base))
+      .map(([k, v]) => [k, v === 'dynamic' ? s : v]),
+  ),
+  IncomingTokenType: s,
+  UniqueTokenIdentifier: s,
+  SignInEventTypes: s,
+  ProcessingTimeInMs: s,
+  TenantId: s,
+})
+
+// Identity Protection detections per user. Offline detections land hours after the activity.
+export const AADUserRiskEvents = schema('AADUserRiskEvents', {
+  Id: s,
+  RequestId: s,
+  CorrelationId: s,
+  UserId: s,
+  UserPrincipalName: s,
+  UserDisplayName: s,
+  RiskEventType: s,
+  RiskLevel: s,
+  RiskState: s,
+  RiskDetail: s,
+  DetectionTimingType: s,
+  Source: s,
+  Activity: s,
+  ActivityDateTime: t,
+  DetectedDateTime: t,
+  LastUpdatedDateTime: t,
+  IpAddress: s,
+  Location: d,
+  AdditionalInfo: d,
+  TokenIssuerType: s,
+  OperationName: s,
+  TenantId: s,
 })
 
 export const EmailEvents = schema('EmailEvents', {
@@ -512,6 +554,8 @@ export const ALL_SCHEMAS: TableSchema[] = [
   SecurityEvent,
   Event,
   SigninLogs,
+  AADNonInteractiveUserSignInLogs,
+  AADUserRiskEvents,
   EmailEvents,
   EmailUrlInfo,
   UrlClickEvents,

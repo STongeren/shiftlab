@@ -144,6 +144,33 @@ function careful(level: LevelId, seed: string) {
   expect(params.find((x) => x.Name === 'MoveToFolder')?.Value).toBe('RSS Subscriptions')
   st().bookmarkRow(rule[0], 'OfficeActivity', 'Regel "." naar RSS Subscriptions')
 
+  // the token: no interactive sign-in from the replay address, but refreshes with the proxy's session
+  const proxySession = p.query(
+    `SigninLogs | where UserPrincipalName == "${c.victim}" and IPAddress == "${c.proxyIp}" | project SessionId`,
+  )[0].SessionId
+  expect(
+    p.query(`SigninLogs | where IPAddress == "${c.replayIp}" | project TimeGenerated`),
+  ).toEqual([])
+  const replay = p.query(
+    `AADNonInteractiveUserSignInLogs | where UserPrincipalName == "${c.victim}" and IPAddress == "${c.replayIp}" | extend Device = tostring(parse_json(DeviceDetail).displayName) | project TimeGenerated, SessionId, Device, AppDisplayName, IsInteractive`,
+  )
+  expect(replay.length).toBeGreaterThanOrEqual(3)
+  expect(
+    replay.every(
+      (r) => r.SessionId === proxySession && r.Device === '' && r.IsInteractive === false,
+    ),
+  ).toBe(true)
+  // and the victim's own refreshes from the office carry another session
+  const own = p.query(
+    `AADNonInteractiveUserSignInLogs | where UserPrincipalName == "${c.victim}" and IPAddress != "${c.replayIp}" | summarize Sessions = make_set(SessionId)`,
+  )
+  expect(own[0].Sessions as unknown[]).not.toContain(proxySession)
+  st().bookmarkRow(
+    replay[0],
+    'AADNonInteractiveUserSignInLogs',
+    'Token hergebruikt vanaf ander IP, zelfde sessie',
+  )
+
   p.it('revoke', c.victimSam, bec!.number)
   p.it('inbox-rule', c.victim, bec!.number)
   p.it('block-sender', `no-reply@${c.lookalike}`, bec!.number)
@@ -272,7 +299,7 @@ describe('vrijdagmiddag, played through', () => {
     const p = play(s)
     const c = s.run!.cast
     const steps = s.run!.tourSteps
-    expect(steps.length).toBe(9)
+    expect(steps.length).toBe(10)
     expect(s.run!.spec.factor).toBe(2)
     // no friction, no second incident
     expect(s.run!.injects.some(({ inject }) => inject.kind === 'outage')).toBe(false)

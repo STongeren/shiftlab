@@ -5,6 +5,8 @@ import { officeActivity } from '../time'
 import { USER_AGENTS } from '../names'
 import type { Employee } from '../world'
 import type { Row } from '../types'
+import { fnv1a } from '../rng'
+import { TENANT_ID } from './office'
 
 export const APPS: readonly [{ name: string; id: string; resource: string }, number][] = [
   [
@@ -226,6 +228,25 @@ export interface SigninOptions {
   mfaMethod?: string
   /** The phone the MFA code went to; its last digits show in MfaDetail. */
   mfaPhone?: string
+  /** Entra session id. By default one per person per day, so token refreshes tie back to the sign-in. */
+  sessionId?: string
+}
+
+const pad8 = (n: number) => n.toString(16).padStart(8, '0')
+
+/** A stable uuid-shaped id from a label, without touching any random stream. */
+export function stableId(label: string): string {
+  const h =
+    pad8(fnv1a(label)) +
+    pad8(fnv1a(`${label}#2`)) +
+    pad8(fnv1a(`${label}#3`)) +
+    pad8(fnv1a(`${label}#4`))
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+/** The session a person's devices hold on a given day: the interactive sign-in starts it, refreshes reuse it. */
+export function daySession(e: Employee, ms: number): string {
+  return stableId(`session:${e.upn}:${Math.floor(ms / 86_400_000)}`)
 }
 
 const NL_CITIES: Record<string, [string, number, number]> = {
@@ -297,6 +318,7 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
   return {
     Id: r.uuid(),
     CorrelationId: correlationId,
+    SessionId: o.sessionId ?? daySession(e, o.at ?? ctx.hourStart),
     UserPrincipalName: e.upn,
     UserDisplayName: e.displayName,
     UserId: e.objectId,
@@ -524,21 +546,287 @@ export const signinSource: Source = {
       const e = r.pick(ctx.world.employees)
       const place = r.weighted(TRAVEL)
       const t = ctx.hourStart + r.int(0, 3599_000)
+      const ip = ctx.world.ip.foreignIp(r)
+      const flagged = r.chance(0.5)
       ctx.emit(
         'SigninLogs',
         t,
         signinRow(ctx, e, {
-          ip: ctx.world.ip.foreignIp(r),
+          ip,
           resultType: '0',
           mfaPassed: true,
           at: t,
           location: place,
           networkType: null,
           deviceId: null,
-          risk: r.chance(0.5) ? 'low' : 'none',
-          riskEventTypes: r.chance(0.5) ? ['unfamiliarFeatures'] : [],
+          risk: flagged ? 'low' : 'none',
+          riskEventTypes: flagged ? ['unfamiliarFeatures'] : [],
         }),
+      )
+      // a real-time detection is written next to the sign-in; nobody acts on a low one abroad
+      if (flagged)
+        ctx.emit(
+          'AADUserRiskEvents',
+          t + r.int(20_000, 90_000),
+          riskEventRow(ctx, e, {
+            type: 'unfamiliarFeatures',
+            level: 'low',
+            timing: 'realtime',
+            ip,
+            activityAt: t,
+            detectedAt: t + r.int(10_000, 60_000),
+            location: place,
+          }),
+        )
+    }
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Non-interactive sign-ins: the token refreshes of Outlook, Teams and OneDrive
+// that run all day without anyone typing a password. In a real tenant there are
+// ten or more for every interactive sign-in; here about one and a half, so a
+// shift still loads in seconds. Every detail column is a JSON string.
+
+export const NI_APPS: readonly [{ name: string; id: string; resource: string }, number][] = [
+  [
+    {
+      name: 'Microsoft Office',
+      id: 'd3590ed6-52b3-4102-aeff-aad2292ab01c',
+      resource: 'Office 365 Exchange Online',
+    },
+    30,
+  ],
+  [
+    {
+      name: 'Microsoft Teams',
+      id: '1fec8e78-bce4-4aaf-ab1b-5451cc387264',
+      resource: 'Microsoft Graph',
+    },
+    28,
+  ],
+  [
+    {
+      name: 'OneDrive SyncEngine',
+      id: 'ab9b8c07-8f02-4f72-87fa-80105867a763',
+      resource: 'Office 365 SharePoint Online',
+    },
+    16,
+  ],
+  [
+    {
+      name: 'Outlook Mobile',
+      id: '27922004-5251-4030-b22d-91ecd9a37ea4',
+      resource: 'Office 365 Exchange Online',
+    },
+    10,
+  ],
+  [
+    {
+      name: 'Microsoft Authentication Broker',
+      id: '29d9ed98-a469-4536-ade2-f981bc1d605e',
+      resource: 'Windows Azure Active Directory',
+    },
+    8,
+  ],
+  [
+    {
+      name: 'One Outlook Web',
+      id: '9199bf20-a13f-4107-85dc-02114787ef48',
+      resource: 'Office 365 Exchange Online',
+    },
+    8,
+  ],
+]
+
+const NI_RESULT: Record<string, string> = {
+  '0': '',
+  '50133': 'Session is invalid due to expiration or recent password change.',
+  '70044':
+    'The session has expired or is invalid due to sign-in frequency checks by conditional access.',
+  '50173':
+    'The provided grant has expired due to it being revoked, and a fresh auth token is needed.',
+}
+
+export interface NonInteractiveOptions {
+  ip: string
+  at: number
+  app?: (typeof NI_APPS)[number][0]
+  sessionId?: string
+  resultType?: string
+  location?: SigninOptions['location']
+  /** No registered device: a replayed token from somewhere else. */
+  noDevice?: boolean
+  userAgent?: string
+  tokenType?: 'refreshToken' | 'primaryRefreshToken' | 'none'
+  correlationId?: string
+}
+
+function homeLocation(e: Employee) {
+  const [c, lat, lon] = NL_CITIES[e.site]
+  const state =
+    e.site === 'Groningen' ? 'Groningen' : e.site === 'Rotterdam' ? 'Zuid-Holland' : 'Utrecht'
+  return { city: c, state, country: 'NL', lat, lon }
+}
+
+export function nonInteractiveRow(ctx: HourCtx, e: Employee, o: NonInteractiveOptions): Row {
+  const r = ctx.rng
+  const app = o.app ?? r.weighted(NI_APPS)
+  const resultType = o.resultType ?? '0'
+  const place = o.location ?? homeLocation(e)
+  const mobile = app.name === 'Outlook Mobile'
+  const web = app.name === 'One Outlook Web'
+  const ws = ctx.world.hostByName.get(e.deviceName)
+  const managed = !o.noDevice && !mobile && !web
+  const stepTime = new Date(o.at).toISOString()
+  const reason = NI_RESULT[resultType] ?? ''
+  const trusted = !o.noDevice && o.ip.startsWith('198.51.100.1')
+  return {
+    Id: r.uuid(),
+    CorrelationId: o.correlationId ?? r.uuid(),
+    SessionId: o.sessionId ?? daySession(e, o.at),
+    UserPrincipalName: e.upn,
+    UserDisplayName: e.displayName,
+    UserId: e.objectId,
+    AppDisplayName: app.name,
+    AppId: app.id,
+    ResourceDisplayName: app.resource,
+    IPAddress: o.ip,
+    Location: place.country,
+    LocationDetails: JSON.stringify({
+      city: place.city,
+      state: place.state,
+      countryOrRegion: place.country,
+      geoCoordinates: { latitude: place.lat, longitude: place.lon },
+    }),
+    ResultType: resultType,
+    ResultDescription: reason,
+    ResultSignature: 'None',
+    Status: JSON.stringify(
+      resultType === '0'
+        ? { errorCode: 0, additionalDetails: 'MFA requirement satisfied by claim in the token' }
+        : { errorCode: Number(resultType), failureReason: reason },
+    ),
+    DeviceDetail: JSON.stringify({
+      deviceId: managed && ws ? entraDeviceId(ws.deviceId) : '',
+      displayName: managed ? e.deviceName : '',
+      operatingSystem: mobile ? 'Ios 18.1' : 'Windows10',
+      browser: web ? 'Edge 131.0.0' : mobile ? 'Mobile Safari 18.1' : '',
+      isCompliant: managed,
+      isManaged: managed,
+      trustType: managed ? 'Hybrid Azure AD joined' : '',
+    }),
+    MfaDetail: '{}',
+    AuthenticationDetails: JSON.stringify([
+      {
+        authenticationStepDateTime: stepTime,
+        authenticationMethod: 'Previously satisfied',
+        authenticationMethodDetail: '',
+        succeeded: resultType === '0',
+        authenticationStepResultDetail:
+          resultType === '0' ? 'First factor requirement satisfied by claim in the token' : reason,
+        authenticationStepRequirement: 'Primary authentication',
+      },
+    ]),
+    AuthenticationRequirement: 'singleFactorAuthentication',
+    ConditionalAccessStatus: 'notApplied',
+    ConditionalAccessPolicies: '[]',
+    RiskLevelDuringSignIn: 'none',
+    RiskLevelAggregated: 'none',
+    RiskState: 'none',
+    RiskDetail: 'none',
+    RiskEventTypes_V2: '[]',
+    ClientAppUsed: web ? 'Browser' : 'Mobile Apps and Desktop clients',
+    UserAgent: o.userAgent ?? (web ? USER_AGENTS[0] : mobile ? USER_AGENTS[2] : ''),
+    IsInteractive: false,
+    NetworkLocationDetails: JSON.stringify(
+      trusted
+        ? [{ networkType: 'trustedNamedLocation', networkNames: ['Kantoren Noordkabel'] }]
+        : [],
+    ),
+    IncomingTokenType:
+      o.tokenType ??
+      (managed && app.name !== 'Microsoft Authentication Broker'
+        ? 'primaryRefreshToken'
+        : 'refreshToken'),
+    UniqueTokenIdentifier: r.hex(22),
+    SignInEventTypes: '["nonInteractiveUser"]',
+    ProcessingTimeInMs: String(r.int(18, 160)),
+    TenantId: TENANT_ID,
+  }
+}
+
+export const nonInteractiveSource: Source = {
+  name: 'signin-ni',
+  run(ctx) {
+    const r = ctx.rng
+    // phones and laptops left on keep refreshing at night, so there is a floor under the office curve
+    const act = 0.08 + 0.92 * officeActivity(ctx.hourStart)
+    const n = r.poisson(ctx.world.employees.length * 1.05 * act * ctx.density)
+    for (let i = 0; i < n; i++) {
+      const e = r.pick(ctx.world.employees)
+      const t = ctx.hourStart + r.int(0, 3599_000)
+      const resultType = r.weighted([
+        ['0', 970],
+        ['50133', 8],
+        ['70044', 14],
+        ['50173', 8],
+      ] as const)
+      ctx.emit(
+        'AADNonInteractiveUserSignInLogs',
+        t,
+        nonInteractiveRow(ctx, e, { ip: employeeIp(ctx, e), at: t, resultType }),
       )
     }
   },
+}
+
+/** An Identity Protection detection for a user, as AADUserRiskEvents stores it. */
+export function riskEventRow(
+  ctx: HourCtx,
+  e: Employee,
+  o: {
+    type: string
+    level: 'low' | 'medium' | 'high'
+    timing: 'realtime' | 'offline'
+    ip: string
+    activityAt: number
+    detectedAt: number
+    location?: SigninOptions['location']
+    requestId?: string
+    correlationId?: string
+    additional?: { Key: string; Value: string }[]
+  },
+): Row {
+  const r = ctx.rng
+  const place = o.location ?? homeLocation(e)
+  return {
+    Id: r.hex(64),
+    RequestId: o.requestId ?? r.uuid(),
+    CorrelationId: o.correlationId ?? r.uuid(),
+    UserId: e.objectId,
+    UserPrincipalName: e.upn,
+    UserDisplayName: e.displayName,
+    RiskEventType: o.type,
+    RiskLevel: o.level,
+    RiskState: 'atRisk',
+    RiskDetail: 'none',
+    DetectionTimingType: o.timing,
+    Source: 'IdentityProtection',
+    Activity: 'signin',
+    ActivityDateTime: o.activityAt,
+    DetectedDateTime: o.detectedAt,
+    LastUpdatedDateTime: o.detectedAt,
+    IpAddress: o.ip,
+    Location: {
+      city: place.city,
+      state: place.state,
+      countryOrRegion: place.country,
+      geoCoordinates: { latitude: place.lat, longitude: place.lon },
+    },
+    AdditionalInfo: o.additional ?? [],
+    TokenIssuerType: 'AzureAD',
+    OperationName: 'User Risk Detection',
+    TenantId: TENANT_ID,
+  }
 }

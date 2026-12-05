@@ -138,7 +138,7 @@ Inbox rule hides or moves finance mail (NK-013), meldingen van crediteuren of ee
 1. De regel zelf: OfficeActivity met Operation New-InboxRule of Set-InboxRule. Lees Parameters: naam, voorwaarden (woorden, afzender), MoveToFolder, MarkAsRead, DeleteMessage, ForwardTo.
 2. Wie en vanaf waar: ClientIP (met poort bij Exchange) en ClientInfoString. Kantoor of thuislijn van de medewerker, of een hostingadres.
 3. Rijen van dezelfde SessionId: MailItemsAccessed, Send, SoftDelete. Wat werd er gelezen, verstuurd en weggehaald.
-4. De aanmelding: SigninLogs van het account. Een succes zonder toestel vanaf een vreemd adres, met MFA geslaagd, wijst op een proxy die de MFA doorgeeft (adversary in the middle). Een token dat daarna wordt hergebruikt, geeft geen nieuwe interactieve aanmelding.
+4. De aanmelding: SigninLogs van het account. Een succes zonder toestel vanaf een vreemd adres, met MFA geslaagd, wijst op een proxy die de MFA doorgeeft (adversary in the middle). Een token dat daarna wordt hergebruikt, geeft geen nieuwe interactieve aanmelding: het staat in AADNonInteractiveUserSignInLogs. Zelfde SessionId als de aanmelding via de proxy, een ander IP, geen toestel. AADUserRiskEvents kan het later nog als anomalousToken melden (offline detectie, uren na het gebruik).
 5. De ingang: een phishingmail kort ervoor, EmailEvents en EmailPostDeliveryEvents.
 6. Betalingsfraude: verstuurde mail van het account naar crediteuren of leveranciers (EmailEvents, Intra-org en Outbound). Waarschuw crediteuren direct, per mail of telefoon; een geblokkeerd account haalt geen betaling terug.
 7. Via Verzoek IT-beheer: sessies intrekken en wachtwoord resetten, postvakregel verwijderen. Escaleer naar CERT.
@@ -277,6 +277,7 @@ Alle tijden in het ticket in UTC, net als in de logs. Zet er "UTC" achter. De kl
 - Begin altijd met een tijdfilter: where TimeGenerated > ago(1h). Zonder filter leest de motor de hele historie.
 - ResultType in SigninLogs is een string: == "0", niet == 0.
 - Entities in SecurityAlert is tekst: eerst todynamic(), dan mv-expand.
+- In AADNonInteractiveUserSignInLogs zijn DeviceDetail, LocationDetails en Status tekst, anders dan in SigninLogs: parse_json(LocationDetails).city.
 - has zoekt hele woorden, contains een deelreeks. has is sneller en mist "adm-carla" bij has "carla".
 - sort by is aflopend. Zet asc als je de eerste wilt.
 - join zonder kind is innerunique: een linkerrij per sleutel. Voor een baseline gebruik je leftanti.

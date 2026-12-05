@@ -656,6 +656,12 @@ const KIND_ALIASES: Record<string, string[]> = {
   'logs.bookmark': ['logs.bookmark.query'],
 }
 
+function startsWord(hay: string, needle: string): boolean {
+  for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1))
+    if (i === 0 || !/[a-z0-9_]/.test(hay[i - 1])) return true
+  return false
+}
+
 export function matchesAction(
   a: { kind: string; label: string; detail?: Record<string, unknown> },
   m: ActionMatch,
@@ -670,7 +676,8 @@ export function matchesAction(
   if (m.text) {
     const hay = `${a.label} ${JSON.stringify(a.detail ?? {})}`.toLowerCase()
     const any = Array.isArray(m.text) ? m.text : [m.text]
-    if (!any.some((t) => hay.includes(t.toLowerCase()))) return false
+    // the text must start a word: "SigninLogs" is not found inside "AADNonInteractiveUserSignInLogs"
+    if (!any.some((t) => startsWord(hay, t.toLowerCase()))) return false
   }
   return true
 }

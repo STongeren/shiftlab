@@ -1,4 +1,4 @@
-// The fifteen queries an L1 or L2 types most often. Shown in the knowledge base
+// The queries an L1 or L2 types most often. Shown in the knowledge base
 // with an Open in Logs button, and run by scripts/kql-selfcheck.ts.
 export interface CheatQuery {
   title: string
@@ -207,6 +207,24 @@ SecurityEvent
 | extend IP = tostring(split(ClientIP, ":")[0])
 | summarize Rows = count(), Operations = make_set(Operation), First = min(TimeGenerated), Last = max(TimeGenerated) by IP, SessionId, ClientInfoString
 | sort by First asc`,
+  },
+  {
+    title: 'Tokengebruik zonder aanmelding: niet-interactief per IP en sessie',
+    table: 'AADNonInteractiveUserSignInLogs',
+    query: `AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(24h)
+| where UserPrincipalName == "<upn>"
+| extend Device = tostring(parse_json(DeviceDetail).displayName), City = tostring(parse_json(LocationDetails).city)
+| summarize Refreshes = count(), Apps = make_set(AppDisplayName), First = min(TimeGenerated), Last = max(TimeGenerated) by IPAddress, SessionId, Device, City
+| sort by First asc`,
+  },
+  {
+    title: 'Risicodetecties per gebruiker (Identity Protection)',
+    table: 'AADUserRiskEvents',
+    query: `AADUserRiskEvents
+| where TimeGenerated > ago(7d)
+| project TimeGenerated, ActivityDateTime, UserPrincipalName, RiskEventType, RiskLevel, DetectionTimingType, IpAddress, City = tostring(Location.city)
+| sort by TimeGenerated desc`,
   },
   {
     title: 'Sysmon netwerkverbindingen van een host (Event)',

@@ -1,4 +1,4 @@
-// The dataset of one shift: a world, eighteen tables, truth labels and the
+// The dataset of one shift: a world, twenty-two tables, truth labels and the
 // analytics rules that turn rows into alerts and incidents. Rows are generated
 // per hour bucket, in order, the first time a bucket is needed. The same seed
 // gives the same rows, whatever is queried first.
@@ -11,7 +11,7 @@ import { crmSource } from './sources/crm'
 import { mailSource } from './sources/mail'
 import { networkSource } from './sources/network'
 import { officeSource } from './sources/office'
-import { signinSource } from './sources/signin'
+import { nonInteractiveSource, signinSource } from './sources/signin'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
 import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row, type Value } from './types'
@@ -20,6 +20,7 @@ import { buildWorld, type World } from './world'
 export const DEFAULT_SOURCES: Source[] = [
   windowsSource,
   signinSource,
+  nonInteractiveSource,
   mailSource,
   networkSource,
   crmSource,

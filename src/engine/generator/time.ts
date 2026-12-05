@@ -81,6 +81,9 @@ export const DEFAULT_TIMING: Record<string, SourceTiming> = {
   SecurityEvent: { skewMs: 0, delayMeanMs: 45_000, delaySdMs: 15_000 },
   Event: { skewMs: 0, delayMeanMs: 50_000, delaySdMs: 15_000 },
   SigninLogs: { skewMs: 0, delayMeanMs: 3 * MINUTE, delaySdMs: 60_000 },
+  AADNonInteractiveUserSignInLogs: { skewMs: 0, delayMeanMs: 5 * MINUTE, delaySdMs: 90_000 },
+  // Offline detections: TimeGenerated is when the detection is written, not when it happened.
+  AADUserRiskEvents: { skewMs: 0, delayMeanMs: 4 * MINUTE, delaySdMs: 60_000 },
   EmailEvents: { skewMs: 0, delayMeanMs: 4 * MINUTE, delaySdMs: 90_000 },
   EmailUrlInfo: { skewMs: 0, delayMeanMs: 4 * MINUTE, delaySdMs: 90_000 },
   UrlClickEvents: { skewMs: 0, delayMeanMs: 5 * MINUTE, delaySdMs: 90_000 },

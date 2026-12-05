@@ -88,6 +88,8 @@ const TABLE_NAMES = [
   'SecurityEvent',
   'Event',
   'SigninLogs',
+  'AADNonInteractiveUserSignInLogs',
+  'AADUserRiskEvents',
   'EmailEvents',
   'EmailUrlInfo',
   'UrlClickEvents',
