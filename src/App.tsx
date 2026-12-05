@@ -10,6 +10,7 @@ import { useWorkplace } from './workplace/store'
 import { Workplace } from './workplace/Workplace'
 import { TrainerScreen } from './workplace/trainer/TrainerScreen'
 import './workplace/theme.css'
+import { savedTheme, saveTheme, THEMES, type Theme } from './theme'
 
 const WORDS = [
   'noord',
@@ -52,6 +53,7 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
   const [start, setStart] = useState(() => toLocalInput(defaultStart(shift.meta)))
   const [factor, setFactor] = useState(LEVELS[last.level].factor)
   const [density, setDensity] = useState(shift.meta.density ?? 1)
+  const [theme, setTheme] = useState<Theme>(() => savedTheme())
 
   const pickShift = (id: string) => {
     const s = SHIFTS.find((x) => x.meta.id === id) ?? SHIFTS[0]
@@ -161,6 +163,24 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
               <option value={0.5}>Klein SOC (sneller laden)</option>
               <option value={1}>Normaal</option>
               <option value={1.5}>Druk</option>
+            </select>
+          </label>
+          <label>
+            Kleuren
+            <select
+              className="select"
+              value={theme}
+              onChange={(e) => {
+                const t = e.target.value as Theme
+                setTheme(t)
+                saveTheme(t)
+              }}
+            >
+              {THEMES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
             </select>
           </label>
         </div>

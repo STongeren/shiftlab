@@ -14,6 +14,10 @@
   --accent: #2899f5;
   --accent-2: #0078d4;
   --accent-soft: rgba(40, 153, 245, 0.14);
+  --accent-hover: #106ebe;
+  --accent-glow: rgba(40, 153, 245, 0.08);
+  /* text on a filled accent button or badge */
+  --on-accent: #fff;
   --high: #e81123;
   --medium: #ff8c00;
   --low: #ffd335;
@@ -26,6 +30,17 @@
   --tabs-h: 34px;
   --strip-h: 26px;
   --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Courier New', monospace;
+}
+
+/* Green: the brand green for lines and bars, a deeper green for filled buttons.
+   White on that green is under 4.5:1, so filled controls carry near-black text. */
+:root[data-theme='groen'] {
+  --accent: #00c300;
+  --accent-2: #00a800;
+  --accent-soft: rgba(0, 195, 0, 0.13);
+  --accent-hover: #00c300;
+  --accent-glow: rgba(0, 195, 0, 0.07);
+  --on-accent: #0a0a0a;
 }
 
 body {
@@ -210,7 +225,7 @@ textarea {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--accent-2);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   display: grid;
   place-items: center;
@@ -393,10 +408,10 @@ textarea {
 .btn.primary {
   background: var(--accent-2);
   border-color: var(--accent-2);
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn.primary:hover {
-  background: #106ebe;
+  background: var(--accent-hover);
 }
 .btn.ghost {
   background: transparent;
@@ -1041,7 +1056,7 @@ textarea {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(1200px 600px at 70% -10%, rgba(40, 153, 245, 0.08), transparent 60%), var(--bg);
+    radial-gradient(1200px 600px at 70% -10%, var(--accent-glow), transparent 60%), var(--bg);
 }
 .start-card {
   width: 640px;
