@@ -454,7 +454,7 @@ De klok loopt sneller dan de wandklok: op niveau 1 vier keer, op niveau 2 zes ke
       delayMeanMin: 75,
       delaySdMin: 10,
       reason:
-        'De unified audit log van Microsoft 365 liep vanmiddag ruim een uur achter (een melding in de service health). OfficeActivity kwam binnen, maar laat: de regel van de aanvaller zag je pas na tweeen. Met ingestion_time() zie je het verschil.',
+        'De unified audit log van Microsoft 365 liep vanmiddag ruim een uur achter; IT stuurde om 13:31 de melding uit de service health door. OfficeActivity kwam binnen, maar laat: de regel van de aanvaller zag je pas na tweeen. Met ingestion_time() naast TimeGenerated zie je het verschil.',
     },
     {
       id: 'clicks-down',
@@ -465,7 +465,7 @@ De klok loopt sneller dan de wandklok: op niveau 1 vier keer, op niveau 2 zes ke
       fromMin: -100,
       toMin: -40,
       reason:
-        'De Defender-connector voor UrlClickEvents stond tussen 11:20 en 12:20 uit na een verlopen token. Wie klikte, zag je niet; wie zich daarna vanaf een vreemd adres aanmeldde wel, in SigninLogs.',
+        'De Defender-connector voor UrlClickEvents stond tussen 11:20 en 12:20 uit na een verlopen token. Een telling per twintig minuten (summarize count() by bin(TimeGenerated, 20m)) laat het gat zien. Wie klikte, zag je niet; wie zich daarna vanaf een vreemd adres aanmeldde wel, in SigninLogs.',
     },
 
     // The SOC mailbox: a report from before the shift that the morning did not get to.
@@ -515,6 +515,17 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       channel: 'servicedesk',
       from: { role: 'servicedesk' },
       text: '{clicker3Name} van Finance belt: een mail van TekenPortaal over het contract met Fiberwerken stond er vanochtend, nu is hij weg. Er is op de link geklikt, maar nog niet getekend. Kan het SOC kijken waar hij is?',
+    },
+    // 2b: IT forwards the service health notice, the way admins do; it explains the late audit log, not the gap in clicks.
+    {
+      id: 'audit-health',
+      kind: 'mail',
+      atMin: 31,
+      levels: ['2b'],
+      from: { role: 'servicedesk' },
+      mailKind: 'notice',
+      subject: 'FW: Service health: audit log data may be delayed (EX-0412)',
+      body: 'Ter info voor het SOC: Microsoft meldt vertraging in de unified audit log. Wat je in OfficeActivity zoekt, kan later binnenkomen.\n\n----- Doorgestuurd bericht -----\nService health, Exchange Online\nStatus: Service degradation\nUser impact: Admins may experience delays of more than 60 minutes when searching the unified audit log for recent Exchange activity.\nCurrent status: We are reviewing service telemetry to determine the cause. Audit data is not lost and will become available once processing catches up.\nNext update by: 16:30 (UTC+1)',
     },
     {
       id: 'cert-friday',

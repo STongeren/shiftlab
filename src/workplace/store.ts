@@ -274,6 +274,14 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       state,
       hints: s.run?.spec.hints ?? true,
       scripted,
+      ourAccount: (t) => {
+        const w = s.dataset.world
+        const name = t.includes('@') ? t : `${t}@noordkabel.example`
+        return (
+          w.employeeByUpn.has(name) ||
+          w.employees.some((e) => e.email === t || e.samAccountName.toLowerCase() === t)
+        )
+      },
     })
     const a = message.action
     if (message.channel === 'cert' && a?.kind === 'escalate') {

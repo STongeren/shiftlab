@@ -13,7 +13,11 @@ export interface ReplyContext {
   hints: boolean
   /** The shift has its own answer to this request; the generic outcome is left out. */
   scripted?: boolean
+  /** Is this one of our accounts (UPN, mail address or sAMAccountName)? */
+  ourAccount?: (target: string) => boolean
 }
+
+const OWN_DOMAIN = '@noordkabel.example'
 
 export interface Roster {
   all: Colleague[]
@@ -241,6 +245,19 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
     case 'it-request': {
       const d = roster.servicedesk[0] ?? from
       const what = IT_WHAT[a.subtype] ?? 'Het verzoek'
+      // IT does what is asked, but not what cannot be: an outside sender has no session, an own address is not blocked
+      const t = a.target.trim().toLowerCase()
+      const external = t.includes('@') && !t.endsWith(OWN_DOMAIN)
+      const ours = ctx?.ourAccount?.(t) ?? !external
+      const refusal =
+        (a.subtype === 'revoke' || a.subtype === 'inbox-rule') && external
+          ? `${a.target} is geen account van ons, dus intrekken of een regel weghalen kan niet. Een externe afzender of domein blokkeren gaat via "Afzender of domein blokkeren".`
+          : (a.subtype === 'revoke' || a.subtype === 'inbox-rule') && !ours
+            ? `Ik vind geen account ${a.target} in Entra. Klopt de naam? Een UPN of de accountnaam zonder domein werkt.`
+            : a.subtype === 'block-sender' && t.endsWith(OWN_DOMAIN)
+              ? `${a.target} is een van onze eigen adressen; dat blokkeren we niet op de mailgateway. Is het account overgenomen, dan is "Sessies intrekken en wachtwoord resetten" de stap.`
+              : null
+      if (refusal) return [{ delayMs: rng.int(MINUTE, 3 * MINUTE), from: d, text: refusal }]
       return [
         {
           delayMs: rng.int(MINUTE, 4 * MINUTE),

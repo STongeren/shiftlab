@@ -218,7 +218,14 @@ function careful(level: LevelId, seed: string) {
       .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
       .map((m) => m.text),
   ).toEqual([])
-  return { s, g: gradeFromStore(st())! }
+  expect(
+    st()
+      .mails.filter((m) => /\{[a-zA-Z:]+[^}]*\}/.test(`${m.subject} ${m.body} ${m.headers}`))
+      .map((m) => m.subject),
+  ).toEqual([])
+  const g = gradeFromStore(st())!
+  expect(JSON.stringify(g).match(/\{[a-zA-Z]+(:[^}]*)?\}/g) ?? []).toEqual([])
+  return { s, g }
 }
 
 describe('vrijdagmiddag, played through', () => {
@@ -256,6 +263,43 @@ describe('vrijdagmiddag, played through', () => {
     const ack = st().mails.find((m) => m.subject === 'RE: Rekeningwijziging Fiberwerken')
     expect(ack?.fromName).toBe(c.apClerkName)
     expect(ack?.from).toBe('crediteuren@noordkabel.example')
+  })
+
+  it('IT refuses what cannot be done: a session of an outside sender, an unknown account, blocking our own address', () => {
+    const s = session('vrijdag-01', '2a')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(14)
+    p.triage()
+    const bec = p.incidentOf('Inbox rule', c.victimSam)!
+    p.it('revoke', `no-reply@${c.lookalike}`, bec.number)
+    p.it('inbox-rule', 'nobody.here', bec.number)
+    p.it('block-sender', c.victim, bec.number)
+    p.at(30)
+    const said = p.chat('servicedesk').map((m) => m.text)
+    expect(said.some((t) => t.includes('geen account van ons'))).toBe(true)
+    expect(said.some((t) => t.includes('Ik vind geen account nobody.here'))).toBe(true)
+    expect(said.some((t) => t.includes('een van onze eigen adressen'))).toBe(true)
+    // and nothing claims it was done
+    expect(said.some((t) => t.includes(`no-reply@${c.lookalike} is uitgevoerd`))).toBe(false)
+  })
+
+  it('cleaning up the mailbox without warning crediteuren still loses the money', () => {
+    const s = session('vrijdag-06', '2a')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(14)
+    p.triage()
+    const bec = p.incidentOf('Inbox rule', c.victimSam)!
+    p.it('revoke', c.victimSam, bec.number)
+    p.it('inbox-rule', c.victim, bec.number)
+    p.at(200)
+    st().setHandover({ open: '-', done: '-', pending: '-', first: '-' })
+    st().submitHandover()
+    const ids = gradeFromStore(st())!.consequences.map((x) => x.id)
+    expect(ids).toContain('payment-gone')
+    expect(ids).not.toContain('still-in')
+    expect(ids).not.toContain('rule-stays')
   })
 
   it('a hasty analyst closes the rule as noise and the money goes', () => {

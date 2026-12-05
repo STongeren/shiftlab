@@ -203,6 +203,7 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
     ReportId: r.uuid(),
   }
   ctx.emit('EmailEvents', t, row)
+  lastUrls = urls
   for (const url of urls) {
     let host = url
     try {
@@ -262,6 +263,13 @@ export function emitPostDelivery(
   })
 }
 
+let lastUrls: string[] = []
+
+/** The links of the mail emitMail wrote last: what a recipient can click. */
+export function urlsOfLastMail(): string[] {
+  return lastUrls
+}
+
 export function emitClick(
   ctx: HourCtx,
   t: number,
@@ -299,17 +307,19 @@ export const mailSource: Source = {
       const t = ctx.hourStart + r.int(0, 3599_000)
       const bulk = r.chance(0.3)
       const row = emitMail(ctx, t, { direction: 'Inbound', bulk })
-      // A few people click newsletter links.
-      if (bulk && r.chance(0.04)) {
+      // People click the links in delivered mail: a newsletter now and then, a supplier's portal more often.
+      // Safe Links logs every click, so a gap in UrlClickEvents shows on a working day.
+      const links = urlsOfLastMail()
+      if (links.length && row.DeliveryAction === 'Delivered' && r.chance(bulk ? 0.06 : 0.3)) {
         const e = ctx.world.employeeByUpn.get(row.RecipientEmailAddress as string)
         if (e)
           emitClick(
             ctx,
-            t + r.int(60_000, 3 * 3600_000),
+            t + r.int(30_000, 2 * 3600_000),
             e,
-            `https://${row.SenderFromDomain}/c/${r.hex(12)}`,
+            bulk ? links[0] : r.pick(links),
             row.NetworkMessageId as string,
-            ctx.world.ip.egress[e.site === 'Thuis' ? 'HQ Utrecht' : e.site],
+            e.site === 'Thuis' ? e.homeIp : ctx.world.ip.egress[e.site],
           )
       }
     }

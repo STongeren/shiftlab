@@ -152,3 +152,14 @@ Een derde dienst, vrijdag 13:00 tot 17:00, op niveau 1, 2a en 2b. Een postvak va
   - Het IP van de afzender in de doorgestuurde headers stond er letterlijk als `{phishIp}`.
   - De knop "Verzoek IT-beheer" werd afgekapt.
   - Het startscherm begon altijd bij de eerste dienst. Nu onthoudt het de laatste dienst en het niveau, en biedt het de volgende seed aan.
+
+### Vrijdagmiddag door de interface (v0.1.7)
+
+- **UrlClickEvents was te dun.** Het was ongeveer een klik per twintig minuten, dus het gat van de connectorstoring op 2b viel niet op. Nu klikken mensen op de links in afgeleverde mail: 30 procent van de mail met een link, 6 procent van de nieuwsbrieven. Dat geeft op een werkdag 15 tot 25 klikken per uur, en een telling per twintig minuten toont het gat. Thuiswerkers klikken vanaf hun thuisadres, niet vanaf het kantoor.
+- **Op 2b stuurt IT om 13:31 de melding uit de service health door**: de auditlog loopt achter. Dat verklaart de late regel, niet het gat in de klikken; dat moet je zelf zien.
+- **Het doelveld van een verzoek was te smal.** Een afzenderadres viel half weg. Het staat nu op de tweede regel, naast de toelichting.
+- **IT deed alles wat gevraagd werd**, ook sessies intrekken voor een externe afzender. Nu weigert IT wat niet kan, en zegt wat wel kan:
+  - een extern adres intrekken of er een regel weghalen;
+  - een account dat niet bestaat;
+  - een eigen adres blokkeren.
+- **De speelronde-test controleert nu ook mail, headers en de hele debrief op ongevulde `{sleutel}`s.** Nieuw is ook een test voor wie het postvak opruimt maar crediteuren niet waarschuwt: het geld is dan toch weg.

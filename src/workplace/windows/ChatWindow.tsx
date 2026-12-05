@@ -240,22 +240,25 @@ export function ChatWindow() {
                       ))}
                     </select>
                   )}
-                  {current?.targetLabel && (
-                    <input
-                      className="input"
-                      style={{ flex: '1 1 180px', minWidth: 120 }}
-                      placeholder={current.targetLabel}
-                      value={target}
-                      onChange={(e) => setTarget(e.target.value)}
-                    />
-                  )}
                 </>
               )}
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
+              {/* the target sits on its own line: an address or a sender domain is long */}
+              {current?.targetLabel && (
+                <input
+                  className="input"
+                  style={{ flex: '1 1 260px', minWidth: 180 }}
+                  placeholder={current.targetLabel}
+                  aria-label={current.targetLabel}
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && submit()}
+                />
+              )}
               <input
                 className="input"
-                style={{ flex: 1 }}
+                style={{ flex: '2 1 240px' }}
                 placeholder={
                   mode === 'escalate'
                     ? 'Wat is er aan de hand en waarom escaleer je (wie, wat, wanneer, waar, impact)'
