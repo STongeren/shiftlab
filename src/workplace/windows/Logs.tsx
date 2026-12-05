@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { formatDatetime, formatTimespan, type KValue } from '../../engine/kql'
 import type { Row } from '../../engine/generator'
 import { Icon } from '../icons'
-import { TIME_PRESETS, useSession, useWorkplace } from '../store'
+import { TIME_PRESETS, setInQuery, useSession, useWorkplace } from '../store'
 import { Grid, KV, type GridColumn } from '../ui'
 
 function cell(v: KValue, type: string): string {
@@ -18,6 +18,7 @@ function cell(v: KValue, type: string): string {
 
 export function Logs() {
   const logs = useWorkplace((s) => s.logs)
+  const inQuery = setInQuery(logs.query)
   const setQuery = useWorkplace((s) => s.setQuery)
   const setPreset = useWorkplace((s) => s.setPreset)
   const run = useWorkplace((s) => s.runLogs)
@@ -112,7 +113,9 @@ export function Logs() {
           Time range
           <select
             className="select"
-            value={logs.preset}
+            value={inQuery ? 'query' : logs.preset}
+            disabled={inQuery}
+            title={inQuery ? 'De query filtert zelf op TimeGenerated' : undefined}
             onChange={(e) => setPreset(e.target.value)}
           >
             {TIME_PRESETS.map((p) => (

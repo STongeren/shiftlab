@@ -311,6 +311,11 @@ class Parser {
         this.next()
         sources.push(this.parseTabular())
         this.expect('op', ')', "')'")
+      } else if (this.at('op', '*')) {
+        // union * : every table in the workspace
+        this.next()
+        for (const tname of this.tables)
+          sources.push({ source: { kind: 'table', name: tname, pos }, operators: [], text: tname })
       } else {
         const name = this.expectIdent('a table name')
         // Wildcard union: union Device*
@@ -346,6 +351,16 @@ class Parser {
     switch (name) {
       case 'where':
       case 'filter':
+        // where * has "x": every string column, the same as search
+        if (
+          this.at('op', '*') &&
+          this.peek(1).kind === 'ident' &&
+          ['has', 'contains'].includes(this.peek(1).text)
+        ) {
+          this.next()
+          this.next()
+          return { kind: 'search', text: this.parseExpr(), pos }
+        }
         return { kind: 'where', expr: this.parseExpr(), pos }
       case 'project':
         return { kind: 'project', columns: this.parseNamedExprList(), pos }

@@ -1,7 +1,7 @@
 {
   "name": "shiftlab",
   "private": true,
-  "version": "0.1.11",
+  "version": "0.1.12",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,8 @@
     "format": "prettier --write",
     "sample": "tsx scripts/sample.ts",
     "kql": "tsx scripts/kql-selfcheck.ts",
-    "profile": "tsx scripts/profile-load.ts"
+    "profile": "tsx scripts/profile-load.ts",
+    "leaks": "node --expose-gc --import tsx scripts/leak-check.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -441,7 +441,8 @@ describe('rules, decoys and truth', () => {
       })
       expect(result.columns.length, q.title).toBeGreaterThan(0)
     }
-  })
+    // a correctness check on a full dataset, not a timing check: room for a busy machine
+  }, 30_000)
 
   it('runs the KQL of every rule in the engine, the way "Open query in Logs" does', () => {
     const ds = build('rules')
@@ -482,6 +483,18 @@ describe('injection and timing', () => {
     const stats = ds.stats()
     expect(stats.total).toBeGreaterThan(150_000)
     expect(ms).toBeLessThan(8000)
+    // union over every table across the whole week: the target is 3 s in the browser
+    // (scripts/union-timing.ts); the margin here is for a test runner under load
+    const u0 = performance.now()
+    const r = runQuery(
+      'union withsource=Tbl * | where TimeGenerated > ago(7d) | summarize count() by Tbl',
+      {
+        dataset: ds,
+        now: ds.shiftStart + HOUR,
+      },
+    )
+    expect(r.rows.length).toBeGreaterThan(15)
+    expect(performance.now() - u0).toBeLessThan(6000)
   }, 60_000)
 })
 

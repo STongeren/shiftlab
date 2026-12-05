@@ -88,8 +88,10 @@ export class Dataset {
       shiftStart: opts.shiftStart,
       shiftHours: opts.shiftHours ?? 8,
       density: opts.density ?? 1,
-      fullHistoryHours: opts.fullHistoryHours ?? 24,
-      thinHistoryDays: opts.thinHistoryDays ?? 6,
+      // Twelve full hours: the open queue only holds incidents of the last twelve hours anyway.
+      // The thin part reaches back to seven days in total, for the baselines. See docs/TIJD.md.
+      fullHistoryHours: opts.fullHistoryHours ?? 12,
+      thinHistoryDays: opts.thinHistoryDays ?? 6.5,
       thinDensity: opts.thinDensity ?? 0.1,
     }
     this.seed = opts.seed
@@ -307,15 +309,21 @@ export class Dataset {
   }
 
   private stampRngCache = new Map<string, Rng>()
+  private stampLast: { table: string; bucket: number; rng: Rng } | null = null
   private stampRng(table: string, eventMs: number): Rng {
     // One stream per table per hour, so stamping stays reproducible per bucket.
-    const key = `${table}:${Math.floor(eventMs / HOUR)}`
+    // Rows of one source come in runs of the same table and hour: skip the key string then.
+    const bucket = Math.floor(eventMs / HOUR)
+    const last = this.stampLast
+    if (last && last.table === table && last.bucket === bucket) return last.rng
+    const key = `${table}:${bucket}`
     let r = this.stampRngCache.get(key)
     if (!r) {
       r = new Rng(`${this.seed}:stamp:${key}`)
       if (this.stampRngCache.size > 4096) this.stampRngCache.clear()
       this.stampRngCache.set(key, r)
     }
+    this.stampLast = { table, bucket, rng: r }
     return r
   }
 
@@ -379,7 +387,7 @@ export class Dataset {
     }
     const incidentNumber = this.incidentCounter++
     const incidentId = rng.uuid()
-    this.emitAlertRow(rule, a, alertId, t)
+    const alertRow = this.emitAlertRow(rule, a, alertId, t)
     // Like Sentinel, SecurityIncident gets one row per modification. Analysts
     // read it with arg_max(TimeGenerated, *) by IncidentNumber.
     const created = t + 2000
@@ -429,10 +437,11 @@ export class Dataset {
       pickedAt: null,
       owner: null,
     }
-    tracked.rows.push({
-      at: created,
-      row: this.inject('SecurityIncident', created, { ...incident }),
-    })
+    const first = this.inject('SecurityIncident', created, { ...incident })
+    // Sentinel makes the incident out of the alert: it never shows up before its alert does
+    const alertIn = alertRow[INGESTION_COLUMN] as number
+    if ((first[INGESTION_COLUMN] as number) <= alertIn) first[INGESTION_COLUMN] = alertIn + 1000
+    tracked.rows.push({ at: created, row: first })
     this.openIncidents.set(groupKey, tracked)
     // Incidents from earlier shifts were handled by the analysts on duty then.
     // The shift just before may leave one behind; anything older than half a
@@ -566,8 +575,8 @@ export class Dataset {
     }
   }
 
-  private emitAlertRow(rule: Rule, a: RuleAlert, alertId: string, t: number): void {
-    this.inject('SecurityAlert', t, {
+  private emitAlertRow(rule: Rule, a: RuleAlert, alertId: string, t: number): Row {
+    return this.inject('SecurityAlert', t, {
       AlertName: rule.name,
       AlertSeverity: rule.severity,
       AlertType: rule.id,

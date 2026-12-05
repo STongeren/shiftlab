@@ -163,23 +163,24 @@ function toView(row: Row): IncidentView {
   }
 }
 
-let cacheKey = ''
-let cacheValue: IncidentView[] = []
+// Per dataset, so a new shift never sees the last one's queue, and an ended shift's data can go.
+const cache = new WeakMap<Dataset, { key: string; value: IncidentView[] }>()
 
 /** Latest state of every incident visible at `now`, newest first. Cached per table length and 5 s of sim time. */
 export function currentIncidents(ds: Dataset, now: number): IncidentView[] {
   const table = ds.table('SecurityIncident')
   const key = `${table.length}:${Math.floor(now / 5000)}`
-  if (key === cacheKey) return cacheValue
+  const hit = cache.get(ds)
+  if (hit && hit.key === key) return hit.value
   const latest = new Map<number, Row>()
   for (const r of table.window(ds.rangeStart, now + 1, now)) {
     const n = Number(r.IncidentNumber)
     const prev = latest.get(n)
     if (!prev || Number(prev.LastModifiedTime) <= Number(r.LastModifiedTime)) latest.set(n, r)
   }
-  cacheValue = [...latest.values()].map(toView).sort((a, b) => b.created - a.created)
-  cacheKey = key
-  return cacheValue
+  const value = [...latest.values()].map(toView).sort((a, b) => b.created - a.created)
+  cache.set(ds, { key, value })
+  return value
 }
 
 /** The focused incident if it is still open, for forms that should start on it. */

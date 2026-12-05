@@ -265,8 +265,8 @@ function Loading({ session, onDone }: { session: Session; onDone: () => void }) 
       <div className="start-card">
         <h1>Dienst voorbereiden</h1>
         <p className="lead">
-          Zes dagen historie en het eerste uur van de dienst worden gegenereerd. Seed{' '}
-          {session.options.seed}.
+          Zeven dagen historie (de laatste twaalf uur volledig) en het eerste uur van de dienst
+          worden gegenereerd. Seed {session.options.seed}.
         </p>
         <div className="load-bar">
           <i style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -304,8 +304,11 @@ function Shift() {
   const [session, setSession] = useState<Session | null>(null)
   const start = useWorkplace((s) => s.start)
   const end = useWorkplace((s) => s.end)
+  const live = useWorkplace((s) => s.session)
   useEffect(() => () => end(), [end])
-  if (phase === 'start' || !session)
+  // Dienst afsluiten ends the store session: the start screen comes back, and the next
+  // start replaces the old session and its data.
+  if (phase === 'start' || !session || (phase === 'shift' && !live))
     return (
       <Start
         onStart={(o) => {

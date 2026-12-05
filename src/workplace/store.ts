@@ -251,6 +251,19 @@ function initialLogs(): LogsState {
   }
 }
 
+/**
+ * Like the portal: a query that filters on TimeGenerated itself sets its own
+ * range, and the picker shows "Set in query" instead of cutting it short.
+ */
+export function setInQuery(query: string): boolean {
+  return /\bwhere\b[^|]*\bTimeGenerated\b/i.test(query)
+}
+
+/** The picker as it applies to this query. */
+export function effectivePreset(preset: string, query: string): string {
+  return setInQuery(query) ? 'query' : preset
+}
+
 export function timeRangeFor(preset: string, now: number): TimeRange | undefined {
   const p = TIME_PRESETS.find((x) => x.id === preset)
   if (!p || p.ms === null) return undefined
@@ -348,6 +361,11 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
     pulse: {},
 
     start(s) {
+      // A new shift without end() first: the old clock and trainer sync must not keep running.
+      const prev = get().session
+      if (prev && prev !== s) prev.clock.stop()
+      stopSync?.()
+      stopSync = null
       const t = s.clock.now()
       const incidents = currentIncidents(s.dataset, t)
       const all = seedMailbox(
@@ -683,7 +701,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       if (!text.trim()) return
       set({ logs: { ...st.logs, running: true, error: null, expandedRow: null } })
       const t = now()
-      const timeRange = timeRangeFor(st.logs.preset, t)
+      const timeRange = timeRangeFor(effectivePreset(st.logs.preset, text), t)
       try {
         const result = runQuery(text, { dataset: s.dataset, now: t, timeRange })
         sfx.done()
@@ -750,7 +768,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         at: now(),
         kind: 'row',
         query: st.logs.query,
-        timeRange: timeRangeFor(st.logs.preset, now()) ?? null,
+        timeRange: timeRangeFor(effectivePreset(st.logs.preset, st.logs.query), now()) ?? null,
         table,
         row,
         note,
@@ -773,7 +791,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         at: now(),
         kind: 'query',
         query: st.logs.query,
-        timeRange: timeRangeFor(st.logs.preset, now()) ?? null,
+        timeRange: timeRangeFor(effectivePreset(st.logs.preset, st.logs.query), now()) ?? null,
         table: st.logs.result?.stats.tables[0] ?? null,
         row: null,
         note,
