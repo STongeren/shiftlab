@@ -346,15 +346,13 @@ export function patchIncident(
   by: Player,
 ): Row {
   const base = { ...inc.row }
-  // Two changes never share a millisecond: with the clock paused, assign and
-  // close would otherwise tie, and arg_max(TimeGenerated, *) could show either.
-  const at = Math.max(now, Number(base.TimeGenerated) + 1, Number(base.LastModifiedTime) + 1)
-  now = at
+  // With the clock paused, assign and close share a millisecond. The queue and
+  // arg_max both take the row written last on a tie, so the close wins.
   const row: Row = {
     ...base,
-    TimeGenerated: at,
-    _IngestionTime: at,
-    LastModifiedTime: at,
+    TimeGenerated: now,
+    _IngestionTime: now,
+    LastModifiedTime: now,
     ModifiedBy: by.upn,
   }
   if (patch.status) row.Status = patch.status
