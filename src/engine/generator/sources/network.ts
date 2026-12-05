@@ -2,7 +2,7 @@
 // TRAFFIC and URL logs) and DeviceNetworkEvents on EDR hosts. VPN sessions
 // write GlobalProtect rows. Linux boxes write Syslog.
 import type { HourCtx, Source } from '../context'
-import { COMMON_DOMAINS, LINUX_PROCESSES, USER_AGENTS } from '../names'
+import { COMMON_DOMAINS, INTERNAL_DOMAIN, LINUX_PROCESSES, USER_AGENTS } from '../names'
 import { localParts, officeActivity, opsActivity } from '../time'
 import { eventDataXml, fakeHash } from '../util'
 import type { Employee, Host } from '../world'
@@ -632,7 +632,6 @@ export const networkSource: Source = {
           'srv-print02.nk.example',
           'www.nos.nl.nk.example',
           'teams.microsoft.com.nk.example',
-          '_ldap._tcp.dc._msdcs.nk.example',
           'isatap.nk.example',
         ]),
         resultIp: null,
@@ -719,4 +718,113 @@ export const networkSource: Source = {
         if (h.role !== 'firewall' && h.role !== 'proxy' && h.role !== 'vpngateway')
           linuxBackground(ctx, h)
   },
+}
+
+/** One lookup on a domain controller's DNS server, as the DNS analytic log writes it (event 257). */
+export function emitDns(
+  ctx: HourCtx,
+  t: number,
+  clientIp: string,
+  name: string,
+  queryType: 'A' | 'AAAA' | 'TXT' | 'MX' | 'SRV' | 'PTR',
+  ok: boolean,
+  answers = '',
+  server: 'DC-01' | 'DC-02' = 'DC-01',
+): void {
+  ctx.emit('DnsEvents', t, {
+    Computer: ctx.world.hostByName.get(server)!.fqdn,
+    ClientIP: clientIp,
+    Name: name,
+    QueryType: queryType,
+    IPAddresses: ok ? answers : '',
+    Result: ok ? 'Success' : 'Name Error',
+    SubType: 'LookupQuery',
+    EventId: 257,
+    MaliciousIP: '',
+    IndicatorThreatType: '',
+    Severity: '',
+    ThreatDescription: '',
+    Confidence: '',
+  })
+}
+
+/** The reverse-lookup name of an IPv4 address. */
+export function ptrName(ip: string): string {
+  return `${ip.split('.').reverse().join('.')}.in-addr.arpa`
+}
+
+const AD_SITE: Record<string, string> = {
+  'HQ Utrecht': 'Utrecht',
+  Groningen: 'Groningen',
+  Rotterdam: 'Rotterdam',
+  Thuis: 'Utrecht',
+}
+
+/**
+ * The DNS that keeps an estate running, not browsing: domain members finding a
+ * domain controller (SRV), the log collector resolving the devices that send to
+ * it (PTR), and the mail gateway checking SPF, DKIM and DMARC of senders (TXT).
+ * A separate source, so the random stream of the browsing traffic stays the same.
+ */
+export const dnsInfraSource: Source = {
+  name: 'dns-infra',
+  run(ctx) {
+    const r = ctx.rng
+    const act = officeActivity(ctx.hourStart)
+    const ops = opsActivity(ctx.hourStart)
+    const at = () => ctx.hourStart + r.int(0, 3599_000)
+    // DC locator: at logon, every Group Policy refresh (90 minutes) and Kerberos renewals
+    const members = [
+      ...ctx.world.workstations,
+      ...ctx.world.servers.filter((h) => h.os.startsWith('Windows')),
+    ]
+    const srv = r.poisson(
+      ctx.world.workstations.length * 0.7 * act * ctx.density + 18 * ops * ctx.density,
+    )
+    for (let i = 0; i < srv; i++) {
+      const h = r.pick(members)
+      const site = AD_SITE[h.site] ?? 'Utrecht'
+      const name = r.weighted([
+        [`_ldap._tcp.${site}._sites.dc._msdcs.${INTERNAL_DOMAIN}`, 40],
+        [`_ldap._tcp.dc._msdcs.${INTERNAL_DOMAIN}`, 20],
+        [`_kerberos._tcp.${site}._sites.dc._msdcs.${INTERNAL_DOMAIN}`, 25],
+        [`_kerberos._tcp.dc._msdcs.${INTERNAL_DOMAIN}`, 10],
+        [`_ldap._tcp.pdc._msdcs.${INTERNAL_DOMAIN}`, 5],
+      ] as const)
+      emitDns(ctx, at(), h.ip, name, 'SRV', true, '', h.site === 'Groningen' ? 'DC-02' : 'DC-01')
+    }
+    // the collector looks up who is sending: firewall, VPN, proxy and the Linux boxes
+    const log = ctx.world.hostByName.get('LNX-LOG01')
+    if (log) {
+      const senders = ctx.world.hosts.filter((h) =>
+        ['firewall', 'vpngateway', 'proxy', 'linux', 'mailgateway'].includes(h.role),
+      )
+      const ptr = r.poisson(10 * ops * ctx.density + 1)
+      for (let i = 0; i < ptr; i++) {
+        const h = r.pick(senders)
+        emitDns(ctx, at(), log.ip, ptrName(h.ip), 'PTR', true)
+      }
+    }
+    // the mail gateway checks the sender's SPF and DMARC, and the DKIM key named in the signature
+    const mx = ctx.world.hostByName.get('MX-01')
+    const domains = [...ctx.world.mailDomains.values()].filter(
+      (d) => d.domain !== 'noordkabel.example',
+    )
+    if (mx && domains.length) {
+      const checks = r.poisson(30 * act * ctx.density + 2)
+      for (let i = 0; i < checks; i++) emitMailAuthLookups(ctx, at(), mx.ip, r.pick(domains))
+    }
+  },
+}
+
+/** SPF, DMARC and DKIM lookups for one inbound message. A domain without DMARC answers Name Error. */
+export function emitMailAuthLookups(
+  ctx: HourCtx,
+  t: number,
+  mxIp: string,
+  d: { domain: string; dkim: boolean; dmarc: string | null },
+): void {
+  emitDns(ctx, t, mxIp, d.domain, 'TXT', true)
+  emitDns(ctx, t + 40, mxIp, `_dmarc.${d.domain}`, 'TXT', d.dmarc !== null)
+  if (d.dkim) emitDns(ctx, t + 90, mxIp, `selector1._domainkey.${d.domain}`, 'TXT', true)
 }

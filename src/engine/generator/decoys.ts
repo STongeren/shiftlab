@@ -17,7 +17,7 @@ import {
   emitSystemEvent,
 } from './sources/windows'
 import { HOUR, MINUTE, localParts } from './time'
-import { NETBIOS, adminSid, eventDataXml, hexId, userSid } from './util'
+import { NETBIOS, adminSid, eventDataXml, hexId, scribble, userSid } from './util'
 
 export interface Decoy {
   id: string
@@ -126,7 +126,10 @@ export const nightAdmin: Decoy = {
       Summary: `Wijziging: herstart ${svc} op ${target.name} (geplande fix, ticket van NOC)`,
       AgentId: admin.id,
       Outcome: 'Open',
-      Transcript: `Goedgekeurd door wachtdienst. Uitvoerder ${admin.displayName}. Verwachte impact: 1 minuut onderbreking.`,
+      Transcript: scribble(
+        ctx.rng,
+        `Goedgekeurd door wachtdienst. Uitvoerder ${admin.displayName}. Verwachte impact: 1 minuut onderbreking.`,
+      ),
     })
     return {
       id: 'decoy:night-admin',

@@ -24,7 +24,7 @@ Events in v1: 4624, 4625, 4634, 4648, 4672, 4688, 4697, 4698, 4720, 4728, 4732, 
 
 Windows System- en Application-log en Sysmon. Kolommen: TimeGenerated, Computer, Source, EventLog, EventID (int), EventLevel, EventLevelName, RenderedDescription, ParameterXml, EventData, UserName, EventCategory.
 
-7045 (nieuwe service) staat hier, met Source "Service Control Manager" en EventLog "System". Sysmon staat hier met Source "Microsoft-Windows-Sysmon" en EventLog "Microsoft-Windows-Sysmon/Operational": 1 process create, 3 network connect, 7 image loaded, 10 process access, 11 file create, 13 registry set, 22 DNS query. PowerShell 4104 met EventLog "Microsoft-Windows-PowerShell/Operational".
+7045 (nieuwe service) staat hier, met Source "Service Control Manager" en EventLog "System". Sysmon staat hier met Source "Microsoft-Windows-Sysmon" en EventLog "Microsoft-Windows-Sysmon/Operational": 1 process create, 3 network connect, 7 image loaded, 10 process access, 11 file create, 13 registry set, 22 DNS query. De velden in EventData volgen het Sysmon-schema: 11 ProcessGuid, ProcessId, Image, TargetFilename, CreationUtcTime, User; 13 EventType (SetValue), ProcessGuid, ProcessId, Image, TargetObject, Details, User; 22 ProcessGuid, ProcessId, QueryName, QueryStatus (0 of 9003), QueryResults (`::ffff:<ip>;`), Image, User. EventCategory is gelijk aan de EventID. PowerShell 4104 met EventLog "Microsoft-Windows-PowerShell/Operational".
 
 Functie `SysmonEvent()` geeft Event met Source Sysmon terug met de EventData al uitgeparsed naar kolommen (Image, CommandLine, ParentImage, User, DestinationIp, DestinationPort, TargetFilename, QueryName, TargetImage, GrantedAccess). Dit vervangt in v1 de `parse`-operator.
 
@@ -59,6 +59,8 @@ Klikken op links (Safe Links). Kolommen: TimeGenerated, Timestamp, Url, ActionTy
 ### DnsEvents
 
 DNS-serverlog (klassieke DNS Analytics-vorm). Kolommen: TimeGenerated, Computer, ClientIP, Name, QueryType, IPAddresses, Result, SubType, EventId, MaliciousIP, IndicatorThreatType, Severity, ThreatDescription, Confidence.
+
+In de ruis: A en AAAA bij het surfen, SRV voor de DC-locator (`_ldap._tcp.<site>._sites.dc._msdcs.nk.example`, `_kerberos._tcp...`), PTR (`<ip omgekeerd>.in-addr.arpa`) van LNX-LOG01, en TXT van MX-01 (het domein zelf, `_dmarc.<domein>`, `selector1._domainkey.<domein>`). IPAddresses is leeg bij SRV, PTR en TXT.
 
 Opmerking: nieuwere omgevingen gebruiken ook DNSQueryLogs of de ASIM-functie `_Im_Dns`. Komt in v2 als functie.
 

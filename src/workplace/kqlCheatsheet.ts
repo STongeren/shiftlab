@@ -227,6 +227,18 @@ SecurityEvent
 | sort by TimeGenerated desc`,
   },
   {
+    title: 'Run-sleutels en services in het register, zeldzaamste eerst (Sysmon 13)',
+    table: 'Event',
+    query: `Event
+| where TimeGenerated > ago(24h)
+| where Source == "Microsoft-Windows-Sysmon" and EventID == 13
+| parse EventData with * 'Name="Image">' Image '<' * 'Name="TargetObject">' TargetObject '<' * 'Name="Details">' Details '<' *
+| where TargetObject endswith "ImagePath" or (TargetObject has "CurrentVersion" and TargetObject has "Run")
+| summarize Writes = count(), Hosts = dcount(Computer), Values = make_set(Details, 5) by Image, TargetObject
+| sort by Writes asc
+| take 20`,
+  },
+  {
     title: 'Sysmon netwerkverbindingen van een host (Event)',
     table: 'Event',
     query: `Event

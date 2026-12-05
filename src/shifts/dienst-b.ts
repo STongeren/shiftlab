@@ -15,6 +15,7 @@ import {
   network,
   signin,
   util,
+  sysmon,
   windows,
   type Employee,
   type Host,
@@ -494,6 +495,35 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
 
         // 09:47: persistence and the beacon.
         const persCtx = c.ctx('pers', at(107))
+        // JMP-01 runs Sysmon: the dropped file (11), the service key (13) and the first C2 lookup (22)
+        if (jmp.sysmon) {
+          const sys = c.ctx('pers-sysmon', at(106))
+          sysmon.sysmonFile(
+            sys,
+            at(106, 30),
+            jmp,
+            'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+            'C:\\Windows\\Temp\\wns.exe',
+            `${util.NETBIOS}\\${adminAccount}`,
+          )
+          sysmon.sysmonRegistry(
+            sys,
+            at(107, 2),
+            jmp,
+            'C:\\Windows\\system32\\services.exe',
+            'HKLM\\System\\CurrentControlSet\\Services\\WinNetSvc\\ImagePath',
+            'C:\\Windows\\Temp\\wns.exe',
+          )
+          sysmon.sysmonRegistry(
+            sys,
+            at(107, 2),
+            jmp,
+            'C:\\Windows\\system32\\services.exe',
+            'HKLM\\System\\CurrentControlSet\\Services\\WinNetSvc\\Start',
+            'DWORD (0x00000002)',
+          )
+          sysmon.sysmonDns(sys, at(108, 1), jmp, 'C:\\Windows\\Temp\\wns.exe', C2_DOMAIN, C2_IP)
+        }
         windows.emitSystemEvent(
           persCtx,
           at(107),

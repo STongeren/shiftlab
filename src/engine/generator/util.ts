@@ -1,5 +1,5 @@
 // Small deterministic helpers shared by the sources.
-import { fnv1a } from './rng'
+import { fnv1a, type Rng } from './rng'
 import type { Employee, World } from './world'
 
 /** Domain SID of the fictional forest, derived from the seed. */
@@ -67,4 +67,43 @@ export function fileNameOf(path: string): string {
 export function folderOf(path: string): string {
   const i = path.lastIndexOf('\\')
   return i >= 0 ? path.slice(0, i) : ''
+}
+
+const SHORT: [RegExp, string[]][] = [
+  [/\bmedewerker\b/g, ['mdw', 'medew.', 'mw']],
+  [/\bwachtwoord\b/g, ['ww', 'pw', 'wachtwrd']],
+  [/\btelefoon\b/g, ['tel', 'tel.']],
+  [/\bnummer\b/g, ['nr', 'nr.', 'no.']],
+  [/\bgeverifieerd\b/g, ['geverif.', 'verified', 'gecheckt']],
+  [/\bBeller\b/g, ['Caller', 'Beller', 'bller']],
+  [/\bbeller\b/g, ['caller', 'bellr']],
+  [/\bsimkaart\b/g, ['sim', 'simkrt', 'SIM']],
+  [/\bgeslaagd\b/g, ['ok', 'OK', 'gelukt']],
+  [/\bingesteld\b/g, ['gezet', 'ingesteld', 'set']],
+  [/\bverificatie\b/gi, ['verif', 'ID-check', 'verificatie']],
+  [/\bbij de eerste aanmelding\b/g, ['bij 1e login', 'at first logon', 'bij eerste login']],
+  [/\bbeveiligingsvragen\b/g, ['beveiligingsvr.', 'secu-vragen', 'security questions']],
+]
+
+/**
+ * A note as an agent types it during a call: abbreviations, half English, a
+ * typo, a missing full stop. The same text gives another note on another seed.
+ * Names, numbers and ticket ids are left alone, so a search on them still works.
+ */
+export function scribble(rng: Rng, text: string): string {
+  let out = text
+  for (const [re, alts] of SHORT)
+    out = out.replace(re, (m) => (rng.chance(0.6) ? rng.pick(alts) : m))
+  // one typo in a plain lowercase word of six letters or more
+  const words = [...out.matchAll(/\b[a-z]{6,}\b/g)]
+  if (words.length && rng.chance(0.8)) {
+    const w = rng.pick(words)
+    const i = rng.int(1, w[0].length - 2)
+    const typo = w[0].slice(0, i) + w[0][i + 1] + w[0][i] + w[0].slice(i + 2)
+    out = out.slice(0, w.index) + typo + out.slice(w.index! + w[0].length)
+  }
+  if (rng.chance(0.5)) out = out.replace(/\.\s+/g, (m) => (rng.chance(0.4) ? ', ' : m))
+  if (rng.chance(0.4)) out = out.replace(/\.$/, '')
+  if (rng.chance(0.3)) out = out.charAt(0).toLowerCase() + out.slice(1)
+  return out
 }

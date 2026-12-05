@@ -8,7 +8,7 @@
 // an SMS code to that line. At night the attacker is on the VPN with the
 // account, looks up customers in the CRM and swaps two customers' SIMs with an
 // override. The caller only notices that the VPN no longer takes the password.
-import { MINUTE, network, signin, type Employee, type Row } from '../engine/generator'
+import { MINUTE, network, signin, util, type Employee, type Row } from '../engine/generator'
 import type { ScriptCtx, Shift } from './format'
 
 const ATTACKER_LOCATION = {
@@ -67,8 +67,10 @@ function takeoverTrail(c: ScriptCtx): void {
     Summary: 'Nieuwe simkaart aanvragen, toestel kwijt',
     AgentId: swapAgent?.id ?? c.cast.swapAgent,
     Outcome: 'Resolved',
-    Transcript:
+    Transcript: util.scribble(
+      swap.rng,
       'Beller zegt toestel kwijt te zijn. Gegevens geverifieerd met beveiligingsvragen. Nieuwe simkaart geactiveerd op het bestaande nummer.',
+    ),
   })
 
   // 16:37 local: the IT servicedesk resets the password, the SMS code goes to the swapped line.
@@ -80,7 +82,10 @@ function takeoverTrail(c: ScriptCtx): void {
     Summary: 'Wachtwoordreset medewerker, verificatie via sms-code',
     AgentId: c.cast.itsdAgent,
     Outcome: 'Resolved',
-    Transcript: `Beller noemt zich ${e.displayName}, ${e.department}, en is het wachtwoord vergeten. Verificatie met een sms-code naar het zakelijke nummer ${c.cast.victimMsisdn}: geslaagd. Tijdelijk wachtwoord ingesteld, wijzigen bij de eerste aanmelding.`,
+    Transcript: util.scribble(
+      reset.rng,
+      `Beller noemt zich ${e.displayName}, ${e.department}, en is het wachtwoord vergeten. Verificatie met een sms-code naar het zakelijke nummer ${c.cast.victimMsisdn}: geslaagd. Tijdelijk wachtwoord ingesteld, wijzigen bij de eerste aanmelding.`,
+    ),
   })
   e.lastPasswordChange = at(-380)
   // The SMS code only works because SMS is one of the account's MFA methods.

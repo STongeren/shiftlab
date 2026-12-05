@@ -9,9 +9,10 @@ import { ALL_RULES, type Rule, type RuleAlert } from './rules'
 import { ALL_SCHEMAS, SCHEMA_BY_NAME } from './schemas'
 import { crmSource } from './sources/crm'
 import { mailSource } from './sources/mail'
-import { networkSource } from './sources/network'
+import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
 import { nonInteractiveSource, signinSource } from './sources/signin'
+import { sysmonSource } from './sources/sysmon'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
 import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row, type Value } from './types'
@@ -23,8 +24,10 @@ export const DEFAULT_SOURCES: Source[] = [
   nonInteractiveSource,
   mailSource,
   networkSource,
+  dnsInfraSource,
   crmSource,
   officeSource,
+  sysmonSource,
 ]
 
 export interface DatasetOptions {

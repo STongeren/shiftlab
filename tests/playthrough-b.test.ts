@@ -187,6 +187,14 @@ describe('dienst B, level 2a and 2b, played through', () => {
           .some((m) => m.text.includes('heb ik nog nodig') || m.text.includes('ik mis alleen')),
       ).toBe(true)
       expect(noc.some((t) => t.includes('203.0.113.140 geblokkeerd'))).toBe(true)
+      // JMP-01 runs Sysmon: the dropped file, the service key and the first C2 lookup are there too
+      const sys = p.query(
+        'Event | where Computer has "jmp-01" and Source == "Microsoft-Windows-Sysmon" and EventID in (11, 13, 22) and EventData has_any ("wns.exe", "WinNetSvc") | project EventID, EventData',
+      )!.rows
+      expect([...new Set(sys.map((r) => r.EventID))].sort()).toEqual([11, 13, 22])
+      expect(sys.some((r) => String(r.EventData).includes('Services\\WinNetSvc\\ImagePath'))).toBe(
+        true,
+      )
 
       // 11:30 ticket and handover
       p.at(210)

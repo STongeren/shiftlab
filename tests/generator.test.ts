@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   Dataset,
   HOUR,
+  Rng,
+  util,
   SCHEMA_BY_NAME,
   evaluateMailAuth,
   type MailDomainPolicy,
@@ -481,4 +483,88 @@ describe('injection and timing', () => {
     expect(stats.total).toBeGreaterThan(150_000)
     expect(ms).toBeLessThan(8000)
   }, 60_000)
+})
+
+describe('estate DNS, Sysmon beyond 1 and 3, agent notes', () => {
+  const ds = build('infra')
+  const now = SHIFT + 2 * HOUR
+  ds.ensure(now)
+  const q = (text: string) =>
+    runQuery(text, { dataset: ds, now, timeRange: { from: now - 24 * HOUR, to: now } }).rows
+
+  it('domain members find a DC by SRV, the collector reverse-resolves its senders, the gateway checks SPF and DMARC', () => {
+    const types = q(`DnsEvents | summarize n = count() by QueryType`)
+    const n = (t: string) => Number(types.find((r) => r.QueryType === t)?.n ?? 0)
+    expect(n('SRV')).toBeGreaterThan(50)
+    expect(n('PTR')).toBeGreaterThan(5)
+    expect(n('TXT')).toBeGreaterThan(20)
+    // the DC locator records exist; they never answer Name Error
+    expect(q(`DnsEvents | where QueryType == "SRV" and Result != "Success" | count`)[0].Count).toBe(
+      0,
+    )
+    expect(
+      q(`DnsEvents | where QueryType == "PTR" | distinct ClientIP`).map((r) => r.ClientIP),
+    ).toEqual([ds.world.hostByName.get('LNX-LOG01')!.ip])
+    // a sender without DMARC: the _dmarc lookup fails, the SPF lookup does not
+    const without = [...ds.world.mailDomains.values()]
+      .filter((d) => d.dmarc === null)
+      .map((d) => d.domain)
+    const dmarc = q(
+      `DnsEvents | where QueryType == "TXT" and Name startswith "_dmarc." | project Name, Result`,
+    )
+    for (const r of dmarc) {
+      const domain = String(r.Name).slice('_dmarc.'.length)
+      expect(r.Result, domain).toBe(without.includes(domain) ? 'Name Error' : 'Success')
+    }
+    // and the gateway stays far below the NXDOMAIN rule
+    const mx = ds.world.hostByName.get('MX-01')!.ip
+    expect(
+      ds
+        .table('SecurityAlert')
+        .rows.some(
+          (a) =>
+            a.AlertName === 'Excessive NXDOMAIN from single host' && JSON.stringify(a).includes(mx),
+        ),
+    ).toBe(false)
+  })
+
+  it('writes Sysmon 11, 13 and 22 with the schema field names, readable with parse', () => {
+    const ids = q(
+      `Event | where Source == "Microsoft-Windows-Sysmon" | summarize n = count() by EventID`,
+    )
+    for (const id of [1, 3, 11, 13, 22])
+      expect(
+        ids.some((r) => r.EventID === id),
+        String(id),
+      ).toBe(true)
+    const files = q(
+      `Event | where Source == "Microsoft-Windows-Sysmon" and EventID == 11 | parse EventData with * 'Name="Image">' Image '<' * 'Name="TargetFilename">' TargetFilename '<' * | where isnotempty(TargetFilename) | take 5`,
+    )
+    expect(files.length).toBe(5)
+    const reg = q(
+      `Event | where EventID == 13 | parse EventData with * 'Name="EventType">' EventType '<' * 'Name="TargetObject">' TargetObject '<' * 'Name="Details">' Details '<' * | take 5`,
+    )
+    expect(
+      reg.every((r) => r.EventType === 'SetValue' && String(r.TargetObject).startsWith('HK')),
+    ).toBe(true)
+    const dns = q(
+      `Event | where EventID == 22 | parse EventData with * 'Name="QueryName">' QueryName '<' * 'Name="QueryStatus">' QueryStatus '<' * | take 5`,
+    )
+    expect(dns.every((r) => String(r.QueryName).includes('.') && r.QueryStatus === '0')).toBe(true)
+  })
+})
+
+describe('agent notes', () => {
+  const text =
+    'Beller noemt zich Sam de Vries, Finance, en is het wachtwoord vergeten. Verificatie met een sms-code naar het zakelijke nummer +31612345678: geslaagd. Tijdelijk wachtwoord ingesteld, wijzigen bij de eerste aanmelding.'
+  it('are messy, the same per seed, different across seeds, and keep names and numbers', () => {
+    const notes = ['a', 'b', 'c', 'd', 'e', 'f'].map((s) => util.scribble(new Rng(s), text))
+    expect(util.scribble(new Rng('a'), text)).toBe(notes[0])
+    expect(new Set(notes).size).toBeGreaterThan(3)
+    expect(notes.filter((n) => n === text)).toEqual([])
+    for (const n of notes) {
+      expect(n).toContain('Sam de Vries')
+      expect(n).toContain('+31612345678')
+    }
+  })
 })

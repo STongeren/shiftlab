@@ -16,6 +16,7 @@
 import {
   MINUTE,
   mail,
+  network,
   office,
   signin,
   type Employee,
@@ -104,6 +105,14 @@ function attack(c: ScriptCtx): void {
       attachments: 0,
     })
     rows.set(rcpt.upn, row)
+    // the gateway checks the sender: SPF and DKIM answer, _dmarc gives Name Error
+    const mx = c.world.hostByName.get('MX-01')
+    if (mx)
+      network.emitMailAuthLookups(mailCtx, Number(row.Timestamp) - 1500, mx.ip, {
+        domain: LOOKALIKE,
+        dkim: true,
+        dmarc: null,
+      })
   }
 
   // 11:47 to 11:56: three clicks. The victim's is the first; it lands on a proxy of the real sign-in page.
