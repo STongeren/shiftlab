@@ -91,8 +91,10 @@ export class Dataset {
       shiftStart: opts.shiftStart,
       shiftHours: opts.shiftHours ?? 8,
       density: opts.density ?? 1,
-      fullHistoryHours: opts.fullHistoryHours ?? 24,
-      thinHistoryDays: opts.thinHistoryDays ?? 6,
+      // Twelve full hours: the open queue only holds incidents of the last twelve hours anyway.
+      // The thin part reaches back to seven days in total, for the baselines. See docs/TIJD.md.
+      fullHistoryHours: opts.fullHistoryHours ?? 12,
+      thinHistoryDays: opts.thinHistoryDays ?? 6.5,
       thinDensity: opts.thinDensity ?? 0.1,
     }
     this.seed = opts.seed
@@ -310,15 +312,21 @@ export class Dataset {
   }
 
   private stampRngCache = new Map<string, Rng>()
+  private stampLast: { table: string; bucket: number; rng: Rng } | null = null
   private stampRng(table: string, eventMs: number): Rng {
     // One stream per table per hour, so stamping stays reproducible per bucket.
-    const key = `${table}:${Math.floor(eventMs / HOUR)}`
+    // Rows of one source come in runs of the same table and hour: skip the key string then.
+    const bucket = Math.floor(eventMs / HOUR)
+    const last = this.stampLast
+    if (last && last.table === table && last.bucket === bucket) return last.rng
+    const key = `${table}:${bucket}`
     let r = this.stampRngCache.get(key)
     if (!r) {
       r = new Rng(`${this.seed}:stamp:${key}`)
       if (this.stampRngCache.size > 4096) this.stampRngCache.clear()
       this.stampRngCache.set(key, r)
     }
+    this.stampLast = { table, bucket, rng: r }
     return r
   }
 

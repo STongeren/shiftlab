@@ -438,3 +438,20 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     ).toBeGreaterThan(0)
   })
 })
+
+describe('switching shifts', () => {
+  afterEach(() => st().end())
+  it('a new start without end stops the old clock, and end leaves no clock running', () => {
+    const timer = (s: Session) => (s.clock as unknown as { timer: unknown }).timer
+    const a = session('switch-a')
+    const b = session('switch-b')
+    st().start(a)
+    expect(timer(a)).not.toBeNull()
+    st().start(b)
+    expect(timer(a)).toBeNull()
+    expect(timer(b)).not.toBeNull()
+    st().end()
+    expect(timer(b)).toBeNull()
+    expect(st().session).toBeNull()
+  })
+})

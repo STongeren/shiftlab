@@ -361,6 +361,11 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
     pulse: {},
 
     start(s) {
+      // A new shift without end() first: the old clock and trainer sync must not keep running.
+      const prev = get().session
+      if (prev && prev !== s) prev.clock.stop()
+      stopSync?.()
+      stopSync = null
       const t = s.clock.now()
       const incidents = currentIncidents(s.dataset, t)
       const all = seedMailbox(

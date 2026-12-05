@@ -57,6 +57,13 @@ Run the fifteen queries an analyst types most often against a generated shift an
 npm run kql
 ```
 
+Check that switching shifts frees the old one (four shifts in a row, forced GC), and time a union over every table:
+
+```
+npm run leaks
+npx tsx scripts/union-timing.ts
+```
+
 ## Docs
 
 | File                    | What                                                             |

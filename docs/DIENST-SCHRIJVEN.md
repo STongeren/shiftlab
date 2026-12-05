@@ -81,6 +81,8 @@ Wie spreekt is een rol uit het rooster (`{ role: 'l2' }`, `lead`, `cert`, `noc`,
 
 `rows`, `outage`, `timing` en `script` gaan de generator in voordat de historie wordt gemaakt (een `script` draait op zijn `atMin`, maar schrijft in het verleden en de toekomst zoals het wil). De rest levert de motor af op de klok. Een `reply` heeft geen tijd: die wordt gebruikt zodra de speler het verzoek doet.
 
+De ruis is alleen de laatste twaalf uur voor de dienst op volle dichtheid; daarvoor, tot zeven dagen terug, op 10 procent (TIJD.md). Rijen die een dienst zelf neerzet worden nooit verdund. Een aanval die dagen voor de dienst begint staat dus op volle sterkte in een dunne achtergrond, en een detectie die op volume rekent (bijvoorbeeld vijf mislukte pogingen per uur) vuurt in de dunne historie minder vaak.
+
 Verzoeken per `to`:
 
 - `fraud`: crm, sim, block.

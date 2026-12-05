@@ -200,12 +200,23 @@ function buildIpPlan(): IpPlan {
   }
 }
 
-function strip(s: string): string {
+function stripUncached(s: string): string {
   return s
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z]/g, '')
+}
+
+// Names come from short fixed lists: fifty thousand customers need only a few hundred strips.
+const stripped = new Map<string, string>()
+function strip(s: string): string {
+  let out = stripped.get(s)
+  if (out === undefined) {
+    out = stripUncached(s)
+    stripped.set(s, out)
+  }
+  return out
 }
 
 const ROLES: Record<string, string[]> = {
@@ -387,6 +398,13 @@ function buildHosts(rng: Rng, employees: Employee[]): Host[] {
   return hosts
 }
 
+const PLANS = [
+  ['Basis', 40],
+  ['Plus', 35],
+  ['Onbeperkt', 15],
+  ['Zakelijk', 10],
+] as const
+
 function buildCustomers(rng: Rng, count: number): Customer[] {
   const out: Customer[] = new Array(count)
   for (let i = 0; i < count; i++) {
@@ -398,12 +416,7 @@ function buildCustomers(rng: Rng, count: number): Customer[] {
       msisdn: `+316${rng.digits(8)}`,
       imsi: `20499${rng.digits(10)}`,
       iccid: `893199${rng.digits(13)}`,
-      plan: rng.weighted([
-        ['Basis', 40],
-        ['Plus', 35],
-        ['Onbeperkt', 15],
-        ['Zakelijk', 10],
-      ] as const),
+      plan: rng.weighted(PLANS),
       portalAccount: rng.chance(0.65),
       email: `${strip(first)}.${strip(last)}${rng.int(1, 999)}@mail.example`,
       city: rng.pick(CITIES),
