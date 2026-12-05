@@ -435,7 +435,7 @@ export function ambientChat(
       h(-0.4),
       'soc',
       roster.l2,
-      'Ik ben er nog even. Vanaf middernacht L2 op afroep: tag me in #soc als het moet.',
+      'Ik ben er nog even. Vanaf middernacht op afroep: tag me in #soc als je een tweede paar ogen nodig hebt.',
     )
     add(h(-1.5), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
     if (rng.chance(0.6))

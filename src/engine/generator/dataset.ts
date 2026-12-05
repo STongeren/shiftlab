@@ -81,6 +81,8 @@ export class Dataset {
   private incidentCounter: number
   /** Incidents that may still receive alerts: key rule id + entity. */
   private readonly openIncidents = new Map<string, OpenIncident>()
+  /** The latest row an analyst wrote per incident number (via injectRaw). */
+  private readonly incidentChanges = new Map<number, Row>()
   private decoysApplied = false
   private readonly decoys: Decoy[]
   /** Source outages: rows in the window never arrive. */
@@ -283,6 +285,13 @@ export class Dataset {
     if (typeof row[TIME_COLUMN] !== 'number') throw new Error('injectRaw needs TimeGenerated')
     if (typeof row[INGESTION_COLUMN] !== 'number') row[INGESTION_COLUMN] = row[TIME_COLUMN]
     this.table(table).push(row)
+    // An analyst's change to an incident: alert grouping must build on it later,
+    // never write the generator's older state over it.
+    if (table === 'SecurityIncident' && typeof row.IncidentNumber === 'number') {
+      const prev = this.incidentChanges.get(row.IncidentNumber)
+      if (!prev || Number(prev.TimeGenerated) <= Number(row.TimeGenerated))
+        this.incidentChanges.set(row.IncidentNumber, row)
+    }
     return row
   }
 
@@ -381,11 +390,15 @@ export class Dataset {
     // five hours lands in the open incident instead of a new one.
     const groupKey = `${rule.id}|${a.compromisedEntity}`
     const open = this.openIncidents.get(groupKey)
-    if (
-      open &&
-      t - open.created < INCIDENT_GROUP_WINDOW &&
-      (open.closedAt === null || t < open.closedAt)
-    ) {
+    // Closed by the analyst counts as closed: Sentinel groups only into open
+    // incidents (re-opening closed ones is an opt-in setting), so a new alert
+    // after the close gets a new incident.
+    const mine = open ? this.incidentChanges.get(open.incidentNumber) : undefined
+    const closedAt =
+      mine?.Status === 'Closed' && Number(mine.TimeGenerated) <= t + 2000
+        ? Number(mine.TimeGenerated)
+        : (open?.closedAt ?? null)
+    if (open && t - open.created < INCIDENT_GROUP_WINDOW && (closedAt === null || t < closedAt)) {
       this.emitAlertRow(rule, a, alertId, t)
       this.groupAlert(open, alertId, a, t)
       return
@@ -658,12 +671,31 @@ export class Dataset {
     open.base.AlertIds = alertIds
     open.base.LastActivityTime = lastActivity
     open.base.AdditionalData = withCount(open.base.AdditionalData)
+    const mine = this.incidentChanges.get(open.incidentNumber)
+    if (mine && Number(mine.TimeGenerated) > at) {
+      // the analyst's later state must carry this alert too
+      mine.AlertIds = [...alertIds]
+      mine.LastActivityTime = lastActivity
+      mine.AdditionalData = withCount(mine.AdditionalData)
+    }
     const active = open.pickedAt !== null && at >= open.pickedAt
+    // Build on what the analyst did (owner, status, severity, comments), not on
+    // the state the generator last wrote.
+    const state =
+      mine && Number(mine.TimeGenerated) <= at
+        ? {
+            ...mine,
+            AdditionalData: withCount(mine.AdditionalData),
+          }
+        : {
+            ...open.base,
+            Status: active ? 'Active' : 'New',
+            Owner: active ? open.owner : open.base.Owner,
+          }
     const row = this.inject('SecurityIncident', at, {
-      ...open.base,
+      ...state,
       AlertIds: [...alertIds],
-      Status: active ? 'Active' : 'New',
-      Owner: active ? open.owner : open.base.Owner,
+      LastActivityTime: lastActivity,
       LastModifiedTime: at,
       ModifiedBy: 'Incident creation',
     })

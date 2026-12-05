@@ -513,6 +513,82 @@ describe('rules, decoys and truth', () => {
   })
 })
 
+describe('call-centre desks', () => {
+  it('an agent works from one desk IP per day', () => {
+    const ds = build('desks', { fullHistoryHours: 24, thinHistoryDays: 0, density: 1 })
+    ds.ensureAll()
+    const ips = new Map<string, Set<string>>()
+    for (const r of ds.table('CrmAudit_CL').rows) {
+      if (r.AgentRole !== 'callcenter') continue
+      const key = `${r.AgentId}:${Math.floor(Number(r.TimeGenerated) / 86_400_000)}`
+      if (!ips.has(key)) ips.set(key, new Set())
+      ips.get(key)!.add(String(r.SourceIp))
+    }
+    expect(ips.size).toBeGreaterThan(3)
+    for (const [key, set] of ips) expect(set.size, key).toBe(1)
+  }, 60_000)
+})
+
+describe('alert grouping after the analyst acted', () => {
+  it('opens a new incident after a close, and keeps owner and status of an assigned one', () => {
+    const ds = build('grouping', { fullHistoryHours: 1, thinHistoryDays: 0 })
+    const rule = ds.rules[0]
+    const m = (min: number) => ds.shiftStart + min * 60_000
+    const alert = (min: number) => ({
+      table: 'SecurityEvent',
+      compromisedEntity: 'grouping-test-host',
+      entities: [{ Type: 'host', HostName: 'grouping-test-host' }],
+      startTime: m(min - 5),
+      endTime: m(min - 1),
+    })
+    const latest = (n: number) =>
+      ds
+        .table('SecurityIncident')
+        .rows.filter((r) => r.IncidentNumber === n)
+        .reduce((a, b) => (Number(b.LastModifiedTime) >= Number(a.LastModifiedTime) ? b : a))
+    const numbers = () =>
+      new Set(
+        ds
+          .table('SecurityIncident')
+          .rows.filter((r) => String(r.AlertIds).length && r.Title === rule.name)
+          .map((r) => r.IncidentNumber as number),
+      )
+    const before = numbers()
+    ds.raiseAlert(rule, alert(10), m(10))
+    const first = [...numbers()].find((n) => !before.has(n))!
+    expect(first).toBeDefined()
+    // the analyst closes it, the way the portal writes a row
+    ds.injectRaw('SecurityIncident', {
+      ...latest(first),
+      TimeGenerated: m(20),
+      _IngestionTime: m(20),
+      LastModifiedTime: m(20),
+      Status: 'Closed',
+      ClosedTime: m(20),
+      Classification: 'BenignPositive',
+    })
+    ds.raiseAlert(rule, alert(40), m(40))
+    expect(latest(first).Status).toBe('Closed')
+    const second = [...numbers()].find((n) => !before.has(n) && n !== first)!
+    expect(second).toBeDefined()
+    // the analyst picks up the new one
+    const owner = { assignedTo: 'Robin Smit', userPrincipalName: 'robin.smit@noordkabel.example' }
+    ds.injectRaw('SecurityIncident', {
+      ...latest(second),
+      TimeGenerated: m(50),
+      _IngestionTime: m(50),
+      LastModifiedTime: m(50),
+      Status: 'Active',
+      Owner: owner,
+    })
+    ds.raiseAlert(rule, alert(70), m(70))
+    const now = latest(second)
+    expect(now.Status).toBe('Active')
+    expect(now.Owner).toEqual(owner)
+    expect((now.AlertIds as string[]).length).toBe(2)
+  })
+})
+
 describe('injection and timing', () => {
   it('stamps injected rows with the table skew and lets a shift override timing', () => {
     const ds = build('inject')
@@ -643,6 +719,19 @@ describe('estate DNS, Sysmon beyond 1 and 3, agent notes', () => {
     )
     for (const r of keys)
       expect([...(r.kinds as string[])].sort()).toEqual(['CreateKey', 'DeleteKey'])
+  })
+
+  it('Linux hosts write no Windows events: no SecurityEvent, no Windows event log', () => {
+    const linux = new Set(
+      ds.world.hosts.filter((h) => !h.os.startsWith('Windows')).map((h) => h.fqdn),
+    )
+    expect(linux.size).toBeGreaterThan(5)
+    for (const table of ['SecurityEvent', 'Event'])
+      for (const r of ds.table(table).rows)
+        expect(
+          linux.has(String(r.Computer)),
+          `${table} ${String(r.Source)} ${String(r.EventID)} ${String(r.Computer)}`,
+        ).toBe(false)
   })
 
   it('stale credentials fail in a steady rhythm, from the same source to the same target', () => {

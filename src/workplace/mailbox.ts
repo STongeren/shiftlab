@@ -180,7 +180,7 @@ export function seedMailbox(
 ${mood} Wat open staat:
 ${open || '- niets'}
 
-Verder: de DNS-tuning voor de scanner staat nog in het tuningticket (TUN-118). De regel "Excessive NXDOMAIN" gaat daar nog een paar keer op afgaan tot die exclusie erin zit.
+Verder: de DNS-tuning voor LNX-MON01 (monitoring op afgevoerde hostnamen) staat nog in het tuningticket (TUN-118). De regel "Excessive NXDOMAIN" gaat daar nog een paar keer op afgaan tot die exclusie erin zit.
 
 Koffieautomaat op 2 doet het weer.
 
