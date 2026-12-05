@@ -10,7 +10,7 @@ import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
 import { tourProgress } from '../src/shifts'
-import { runs, seeds } from './bots/seeds'
+import { noteScore, runs, seeds } from './bots/seeds'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 const START = Date.UTC(2026, 11, 10, 7, 0)
@@ -226,6 +226,7 @@ describe('dienst B, level 2a and 2b, played through', () => {
       expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
       expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBe(100)
     })
 
@@ -252,6 +253,7 @@ describe('dienst B, level 2a and 2b, played through', () => {
       expect(byId['no-close-attack-fp'].ok).toBe(false)
       expect(byId['dismiss-netgroup'].ok).toBe(false)
       expect(byId['escalate-cert'].ok).toBe(true)
+      noteScore(g.total)
       expect(g.total).toBeLessThan(50)
     })
 
@@ -389,6 +391,7 @@ describe('dienst B, level 0 and 1, played through', () => {
       expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
       expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBeGreaterThanOrEqual(95)
     })
 })

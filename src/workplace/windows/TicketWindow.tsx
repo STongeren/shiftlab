@@ -93,7 +93,10 @@ export function TicketWindow() {
         <section className="pane">
           <div className="pane-b scroll">
             <div className="form">
-              <div className="row" style={{ gridTemplateColumns: '1fr 120px 160px 170px' }}>
+              <div
+                className="row"
+                style={{ gridTemplateColumns: 'minmax(0, 1fr) 80px 130px 150px' }}
+              >
                 <label>
                   <span>Incident</span>
                   <select

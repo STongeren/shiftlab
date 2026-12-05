@@ -9,7 +9,7 @@ import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
 import { gradeFields } from '../src/engine/grader'
-import { runs, seeds } from './bots/seeds'
+import { noteScore, runs, seeds } from './bots/seeds'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 // Tuesday 8 December 2026, 23:00 Amsterdam = 22:00 UTC
@@ -185,6 +185,7 @@ describe('rustige nacht, level 1, played through', () => {
       expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
       expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBe(100)
       // the senior examples name this run's facts and meet their own rubric
       const senior = Object.fromEntries(g.fields.map((f) => [f.field, f.senior]))
@@ -212,6 +213,7 @@ describe('rustige nacht, level 1, played through', () => {
     expect(g.consequences.map((c) => c.id)).toEqual(
       expect.arrayContaining(['no-handover', 'customer-opened']),
     )
+    noteScore(g.total)
     expect(g.total).toBeLessThan(30)
   })
 })
@@ -360,6 +362,7 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
       expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
       expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBe(100)
       // the debrief speaks about this level, with this seed's people
       expect(s.run!.shift.debrief.firstQuarter).toContain('hetzelfde account')
@@ -422,6 +425,7 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
       expect(g.consequences.map((c) => c.id).sort()).toEqual(
         ['lines-open', 'session-runs', 'swaps-unseen'].sort(),
       )
+      noteScore(g.total)
       expect(g.total).toBeLessThan(40)
     })
 

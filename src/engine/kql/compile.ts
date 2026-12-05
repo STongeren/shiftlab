@@ -406,6 +406,28 @@ function compileBinary(
       },
     }
   }
+  // * has "x": the operator on every string and dynamic column, true when one matches
+  if (expr.left.kind === 'star' && STRING_OPERATORS.has(op)) {
+    const r = compileExpr(expr.right, scope, ctx)
+    if (r.type !== 'string' && r.type !== 'dynamic' && r.type !== 'null')
+      throw typeMismatch(op, 'string', pos.line, pos.column)
+    const f = stringOp(op)
+    const cols = scope.columns.filter((c) => c.type === 'string' || c.type === 'dynamic')
+    return {
+      type: 'bool',
+      constant: false,
+      windowed: r.windowed,
+      eval: (row, env) => {
+        const b = r.eval(row, env)
+        if (isNull(b)) return null
+        const needle = toStringValue(b, r.type)
+        return cols.some((c) => {
+          const v = row[c.name]
+          return !isNull(v) && f(toStringValue(v, c.type), needle)
+        })
+      },
+    }
+  }
   const l = compileExpr(expr.left, scope, ctx)
   const r = compileExpr(expr.right, scope, ctx)
   const meta = { constant: l.constant && r.constant, windowed: l.windowed || r.windowed }

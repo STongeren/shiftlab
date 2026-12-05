@@ -74,7 +74,7 @@ Met 24 uur volle historie laadde een dienst in 2,1 tot 2,5 s in de browser; het 
 
 Gekozen: twaalf uur volle historie, en de dunne historie een halve dag langer zodat het totaal zeven dagen blijft (de baseline-queries met `ago(7d)` zien dus evenveel dagen). Het volume per uur heeft nu een trede op twaalf uur voor de dienst in plaats van op 24 uur. Rijen: 356.000 naar 191.000 voor een dagdienst.
 
-Daarnaast, zonder dat de data verandert (`npx tsx scripts/fingerprint.ts` geeft voor en na dezelfde hash): hex-id's via een tabel per byte, de stempelstroom per tabel en uur onthouden zonder elke rij een sleutel te bouwen, `strip()` van namen onthouden (vijftigduizend klanten, een paar honderd namen) en cijferreeksen in een keer bouwen. De klik op Dienst starten blokkeerde 458 ms en nu ongeveer 80 ms.
+Daarnaast, zonder dat de data verandert (`npx tsx scripts/fingerprint.ts` geeft voor en na dezelfde hash): hex-id's via een tabel per byte, de stempelstroom per tabel en uur onthouden zonder elke rij een sleutel te bouwen, en `strip()` van namen onthouden (vijftigduizend klanten, een paar honderd namen). De klik op Dienst starten blokkeerde 458 ms en nu ongeveer 80 ms.
 
 Gemeten op de productiebouw, 1440 bij 900, beste van twee, terwijl de machine ook andere tests draaide:
 

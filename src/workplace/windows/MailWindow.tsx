@@ -90,6 +90,7 @@ export function MailWindow() {
               className="input"
               style={{ flex: 1, minWidth: 0, height: 26 }}
               placeholder="Zoeken"
+              aria-label="Zoeken in de mail"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -153,6 +154,7 @@ export function MailWindow() {
               <input
                 className="input"
                 placeholder="Aan (komma's tussen adressen)"
+                aria-label="Aan"
                 value={compose.to}
                 onChange={(e) => setCompose({ ...compose, to: e.target.value })}
                 list="mail-contacts"
@@ -171,11 +173,13 @@ export function MailWindow() {
               <input
                 className="input"
                 placeholder="Onderwerp"
+                aria-label="Onderwerp"
                 value={compose.subject}
                 onChange={(e) => setCompose({ ...compose, subject: e.target.value })}
               />
               <textarea
                 className="textarea"
+                aria-label="Bericht"
                 style={{ flex: 1 }}
                 value={compose.body}
                 onChange={(e) => setCompose({ ...compose, body: e.target.value })}

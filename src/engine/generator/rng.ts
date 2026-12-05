@@ -14,8 +14,6 @@ export function fnv1a(input: string): number {
 
 const HEX2 = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 
-let DIGIT_BUF: number[] = new Array(32)
-
 export function seedFrom(value: string | number): number {
   return typeof value === 'number' ? value >>> 0 : fnv1a(value)
 }
@@ -110,11 +108,9 @@ export class Rng {
   }
 
   digits(length: number): string {
-    // Same draws as int(0, 9) per digit, built in one go: the world asks for 1.5 million.
-    const codes = DIGIT_BUF.length >= length ? DIGIT_BUF : (DIGIT_BUF = new Array(length))
-    for (let i = 0; i < length; i++) codes[i] = 48 + Math.floor(this.next() * 10)
-    codes.length = length
-    return String.fromCharCode(...codes)
+    let s = ''
+    for (let i = 0; i < length; i++) s += this.int(0, 9)
+    return s
   }
 
   /** RFC 4122 shaped id, deterministic. */

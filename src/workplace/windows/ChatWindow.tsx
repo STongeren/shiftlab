@@ -137,7 +137,7 @@ export function ChatWindow() {
                     className="badge"
                     style={{
                       background: 'var(--accent-2)',
-                      color: '#fff',
+                      color: 'var(--on-accent)',
                       borderRadius: 9,
                       padding: '0 6px',
                       fontSize: 11,
@@ -214,6 +214,7 @@ export function ChatWindow() {
                 <>
                   <select
                     className="select"
+                    aria-label="Incident"
                     value={incident}
                     onChange={(e) =>
                       setIncident(e.target.value === '' ? '' : Number(e.target.value))
@@ -230,6 +231,7 @@ export function ChatWindow() {
                   {current?.subtypes && (
                     <select
                       className="select"
+                      aria-label="Soort verzoek"
                       value={subtype}
                       onChange={(e) => setSubtype(e.target.value)}
                       style={{ flex: '0 1 auto', minWidth: 0 }}
@@ -271,6 +273,7 @@ export function ChatWindow() {
                           ? 'Toelichting (optioneel)'
                           : `Bericht in #${CHANNELS.find((c) => c.id === channel)?.name}`
                 }
+                aria-label={mode ? 'Toelichting' : 'Bericht'}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && submit()}

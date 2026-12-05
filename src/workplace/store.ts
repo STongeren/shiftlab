@@ -290,9 +290,17 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       ourAccount: (t) => {
         const w = s.dataset.world
         const name = t.includes('@') ? t : `${t}@noordkabel.example`
+        // the account name without the domain also counts for admin and service accounts
+        const bare = t.endsWith('@noordkabel.example') ? t.split('@')[0] : t
         return (
           w.employeeByUpn.has(name) ||
-          w.employees.some((e) => e.email === t || e.samAccountName.toLowerCase() === t)
+          w.serviceAccounts.some((a) => a.toLowerCase() === bare) ||
+          w.employees.some(
+            (e) =>
+              e.email === t ||
+              e.samAccountName.toLowerCase() === t ||
+              e.adminAccount?.toLowerCase() === bare,
+          )
         )
       },
     })

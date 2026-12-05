@@ -144,6 +144,7 @@ export function Logs() {
           className="input"
           style={{ width: 240 }}
           placeholder="Notitie bij de bookmark"
+          aria-label="Notitie bij de bookmark"
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
@@ -185,6 +186,7 @@ export function Logs() {
         </div>
         <textarea
           ref={ta}
+          aria-label="KQL-query"
           spellCheck={false}
           value={logs.query}
           onChange={(e) => setQuery(e.target.value)}

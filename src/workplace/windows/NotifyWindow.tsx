@@ -85,7 +85,7 @@ function Deadline({
     <span
       className="small"
       style={{
-        color: left < 0 ? 'var(--high)' : left < 2 * HOUR ? 'var(--medium)' : 'var(--text-2)',
+        color: left < 0 ? 'var(--high-text)' : left < 2 * HOUR ? 'var(--medium)' : 'var(--text-2)',
       }}
     >
       {submittedAt

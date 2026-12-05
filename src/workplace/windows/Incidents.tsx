@@ -258,6 +258,7 @@ function Detail({ inc, onClose }: { inc: IncidentView; onClose: () => void }) {
                   ) : (
                     <select
                       className="select"
+                      aria-label="Severity"
                       style={{ height: 24 }}
                       value={inc.severity}
                       onChange={(e) => setSeverity(inc.number, e.target.value)}

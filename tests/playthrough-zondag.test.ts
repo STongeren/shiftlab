@@ -8,7 +8,7 @@ import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
-import { runs, seeds } from './bots/seeds'
+import { noteScore, runs, seeds } from './bots/seeds'
 import { tourProgress } from '../src/shifts'
 import { KQL_CHEATSHEET } from '../src/workplace/kqlCheatsheet'
 
@@ -276,6 +276,7 @@ describe('zondagavond, played through', () => {
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
       expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
       expect(g.consequences).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBe(100)
     })
   }
@@ -369,6 +370,7 @@ describe('zondagavond, played through', () => {
       expect(p.chat('servicedesk').some((m) => m.text.includes('los van het wachtwoord'))).toBe(
         true,
       )
+      noteScore(g.total)
       expect(g.total).toBeLessThan(40)
     })
 })

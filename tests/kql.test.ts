@@ -1192,11 +1192,21 @@ describe('on a generated dataset', () => {
     const all = q('union withsource=T * | summarize count() by T').rows.map((x) => x.T as string)
     expect(all).toEqual(expect.arrayContaining(['SecurityEvent', 'SigninLogs', 'DnsEvents']))
     const hit = q('union withsource=T * | where * has "198.51.100" | summarize count() by T')
-    const viaSearch = q('search "198.51.100" | summarize count() by $table')
-    const total = (rows: Record<string, unknown>[]) =>
-      rows.reduce((n, r) => n + (r.count_ as number), 0)
-    expect(total(hit.rows)).toBeGreaterThan(0)
-    expect(total(hit.rows)).toBe(total(viaSearch.rows))
+    expect(hit.rows.length).toBeGreaterThan(1)
+    const n = (text: string) => q(text).rows[0].Count as number
+    const total = n('SigninLogs | count')
+    // has and !has split the table; a condition after and still applies
+    expect(
+      n('SigninLogs | where * has "198.51.100" | count') +
+        n('SigninLogs | where * !has "198.51.100" | count'),
+    ).toBe(total)
+    expect(
+      n('SigninLogs | where * has "198.51.100" and ResultType == "0" | count'),
+    ).toBeLessThanOrEqual(n('SigninLogs | where * has "198.51.100" | count'))
+    // has matches whole terms, contains any substring: "fail" is inside failureReason
+    expect(n('SigninLogs | where * has "fail" | count')).toBeLessThan(
+      n('SigninLogs | where * contains "fail" | count'),
+    )
   })
 })
 

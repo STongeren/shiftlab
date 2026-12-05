@@ -112,6 +112,7 @@ export function Watchlists() {
               className="input"
               style={{ width: 280 }}
               placeholder="Zoeken in deze lijst"
+              aria-label="Zoeken in deze lijst"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

@@ -117,7 +117,7 @@ export function TrainerScreen() {
               {s.pendingInjects} injects nog te komen.{' '}
               {s.shiftClosed ? 'Dienst is overgedragen.' : ''}
             </div>
-            <div className="pane-sub">Chatbericht inbrengen</div>
+            <h3 className="pane-sub">Chatbericht inbrengen</h3>
             <div className="form">
               <select
                 className="select"
@@ -158,7 +158,7 @@ export function TrainerScreen() {
                 Versturen
               </button>
             </div>
-            <div className="pane-sub">Observatienotitie</div>
+            <h3 className="pane-sub">Observatienotitie</h3>
             <textarea
               className="textarea"
               rows={6}

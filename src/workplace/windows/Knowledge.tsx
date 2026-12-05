@@ -141,6 +141,7 @@ export function Knowledge() {
           className="input"
           style={{ width: 240 }}
           placeholder="Zoeken in de kennisbank"
+          aria-label="Zoeken in de kennisbank"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />

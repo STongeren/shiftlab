@@ -10,15 +10,17 @@
   --text: #f3f2f1;
   --text-2: #d2d0ce;
   --muted: #a19f9d;
-  --faint: #8a8886;
+  /* at least 4.5:1 on every panel, also --panel-2 */
+  --faint: #9a9896;
   --accent: #2899f5;
   --accent-2: #0078d4;
   --accent-soft: rgba(40, 153, 245, 0.14);
   --accent-hover: #106ebe;
-  --accent-glow: rgba(40, 153, 245, 0.08);
   /* text on a filled accent button or badge */
   --on-accent: #fff;
   --high: #e81123;
+  /* red as text on the dark panels: the fill red is under 4.5:1 there */
+  --high-text: #f1707b;
   --medium: #ff8c00;
   --low: #ffd335;
   --info: #a19f9d;
@@ -39,7 +41,6 @@
   --accent-2: #00a800;
   --accent-soft: rgba(0, 195, 0, 0.13);
   --accent-hover: #00c300;
-  --accent-glow: rgba(0, 195, 0, 0.07);
   --on-accent: #0a0a0a;
 }
 
@@ -256,6 +257,8 @@ textarea {
 .wp-tabs {
   display: flex;
   align-items: flex-end;
+  min-width: 0;
+  overflow: hidden;
   gap: 2px;
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
@@ -274,6 +277,20 @@ textarea {
   color: var(--muted);
   cursor: pointer;
   max-width: 180px;
+}
+.wp-tab {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.wp-tab > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wp-tab.active,
+.wp-tab .x {
+  flex-shrink: 0;
 }
 .wp-tab:hover {
   color: var(--text);
@@ -702,6 +719,13 @@ textarea {
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
+.tile.main {
+  border-color: var(--accent);
+}
+.tile.main .v {
+  font-size: 28px;
+  line-height: 1;
+}
 .tile .l {
   color: var(--muted);
   font-size: 12px;
@@ -753,6 +777,25 @@ textarea {
   display: grid;
   gap: 10px;
 }
+.form label,
+.form .select {
+  min-width: 0;
+}
+/* Short screens (1280x720): two textarea lines fewer, tighter gaps. */
+@media (max-height: 760px) {
+  .form {
+    gap: 6px;
+  }
+  .form label {
+    gap: 2px;
+  }
+  .form .textarea[rows='4'] {
+    height: calc(3 * 1.4em + 14px);
+  }
+  .form .textarea[rows='3'] {
+    height: calc(2 * 1.4em + 14px);
+  }
+}
 .req::after {
   content: ' *';
   color: var(--medium);
@@ -766,6 +809,12 @@ textarea {
   background: var(--bg-2);
   display: flex;
   flex-direction: column;
+}
+/* the textarea inside has no outline of its own: the editor shows the focus, like an input */
+.editor:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .editor textarea {
   font-variant-ligatures: none;
@@ -1028,7 +1077,7 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 .timer.late .big {
-  color: var(--high);
+  color: var(--high-text);
 }
 .timer.soon .big {
   color: var(--medium);
@@ -1055,8 +1104,7 @@ textarea {
   height: 100%;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(1200px 600px at 70% -10%, var(--accent-glow), transparent 60%), var(--bg);
+  background: var(--bg);
 }
 .start-card {
   width: 640px;
@@ -1234,12 +1282,10 @@ textarea {
   font-size: 17px;
 }
 .pane-sub {
-  margin: 12px 0 6px;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--faint);
-  font-weight: 500;
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
 }
 .pane-b > .pane-sub:first-child {
   margin-top: 0;
@@ -1289,7 +1335,7 @@ textarea {
 }
 .mark.miss {
   background: color-mix(in srgb, var(--high) 16%, transparent);
-  color: var(--high);
+  color: var(--high-text);
 }
 .exp .mark.ok,
 .exp .mark.miss {
@@ -1304,7 +1350,7 @@ textarea {
   color: var(--ok);
 }
 .miss-txt {
-  color: var(--high);
+  color: var(--high-text);
 }
 .fields .field {
   padding: 8px 0 10px;
