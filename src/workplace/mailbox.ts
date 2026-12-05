@@ -51,21 +51,21 @@ export function buildHeaders(h: HeaderInput): string {
   const t0 = h.at - 2 * 60_000
   if (h.internal) {
     lines.push(
-      `Received: from MX1-UTR.nk.example (10.20.5.21) by MBX3-UTR.nk.example (10.20.5.33) with Microsoft SMTP Server (TLS1.2) id 15.2.1544.9; ${rfcDate(h.at)}`,
-      `Received: from ${h.senderHost} (${h.senderIp}) by MX1-UTR.nk.example (10.20.5.21) with Microsoft SMTP Server id 15.2.1544.9; ${rfcDate(t0 + 60_000)}`,
+      `Received: from MX1-UTR.nk.example (10.20.8.21) by MBX3-UTR.nk.example (10.20.8.42) with Microsoft SMTP Server (TLS1.2) id 15.2.1544.9; ${rfcDate(h.at)}`,
+      `Received: from ${h.senderHost} (${h.senderIp}) by MX1-UTR.nk.example (10.20.8.21) with Microsoft SMTP Server id 15.2.1544.9; ${rfcDate(t0 + 60_000)}`,
     )
   } else {
     lines.push(
-      `Received: from MX1-UTR.nk.example (10.20.5.21) by MBX3-UTR.nk.example (10.20.5.33) with Microsoft SMTP Server (TLS1.2) id 15.2.1544.9; ${rfcDate(h.at)}`,
-      `Received: from mailgw-ext1.noordkabel.example (203.0.113.25) by MX1-UTR.nk.example (10.20.5.21) with ESMTPS id 4R2k1x3Vz; ${rfcDate(t0 + 90_000)}`,
-      `Received: from ${h.senderHost} (${h.senderHost} [${h.senderIp}]) by mailgw-ext1.noordkabel.example (Postfix) with ESMTPS id 9F3C2A11B for <${h.to[0]}>; ${rfcDate(t0)}`,
+      `Received: from MX1-UTR.nk.example (10.20.8.21) by MBX3-UTR.nk.example (10.20.8.42) with Microsoft SMTP Server (TLS1.2) id 15.2.1544.9; ${rfcDate(h.at)}`,
+      `Received: from mx-01.nk.example (10.30.1.25) by MX1-UTR.nk.example (10.20.8.21) with ESMTPS id 4R2k1x3Vz; ${rfcDate(t0 + 90_000)}`,
+      `Received: from ${h.senderHost} (${h.senderHost} [${h.senderIp}]) by mx-01.nk.example (Postfix) with ESMTPS id 9F3C2A11B for <${h.to[0]}>; ${rfcDate(t0)}`,
     )
   }
   const spf = h.spf ?? 'pass'
   const dkim = h.dkim ?? 'pass'
   const dmarc = h.dmarc ?? 'pass'
   lines.push(
-    `Authentication-Results: mailgw-ext1.noordkabel.example; spf=${spf} (sender IP is ${h.senderIp}) smtp.mailfrom=${h.returnPath ?? h.from}; dkim=${dkim} (signature verified) header.d=${domain}; dmarc=${dmarc} action=none header.from=${domain}; compauth=${dmarc === 'pass' || dmarc === 'bestguesspass' || h.internal ? 'pass' : 'fail'} reason=${h.internal || dmarc === 'bestguesspass' ? '109' : dmarc === 'pass' ? '100' : '001'}`,
+    `Authentication-Results: mx-01.nk.example; spf=${spf} (sender IP is ${h.senderIp}) smtp.mailfrom=${h.returnPath ?? h.from}; dkim=${dkim} (signature verified) header.d=${domain}; dmarc=${dmarc} action=none header.from=${domain}; compauth=${dmarc === 'pass' || dmarc === 'bestguesspass' || h.internal ? 'pass' : 'fail'} reason=${h.internal || dmarc === 'bestguesspass' ? '109' : dmarc === 'pass' ? '100' : '001'}`,
     `Return-Path: <${h.returnPath ?? h.from}>`,
     `From: ${h.from}`,
     `To: ${h.to.join(', ')}`,
@@ -123,7 +123,7 @@ export function makeMail(s: MailSeed): Mail {
       subject: s.subject,
       at: s.at,
       messageId: `${id}@${s.from.split('@')[1]}`,
-      senderIp: '10.20.7.41',
+      senderIp: '10.20.8.41',
       senderHost: 'MBX2-UTR.nk.example',
       internal: true,
       ...s.headers,
@@ -186,7 +186,7 @@ Koffieautomaat op 2 doet het weer.
 
 Groet,
 ${outgoing.name}`,
-      headers: { senderHost: 'MBX2-UTR.nk.example', senderIp: '10.20.7.41' },
+      headers: { senderHost: 'MBX2-UTR.nk.example', senderIp: '10.20.8.41' },
     }),
     makeMail({
       at: h(-14),
@@ -202,7 +202,7 @@ Vanaf maandag werken de oude parkeerpassen niet meer. Haal je nieuwe pas op bij 
 Met vriendelijke groet,
 ${hr.displayName}
 HR`,
-      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
+      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.8.40' },
     }),
     makeMail({
       at: h(-20),
@@ -218,7 +218,7 @@ Vragen: servicedesk, toestel 2000.
 
 ${it.displayName}
 IT Infrastructuur`,
-      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
+      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.8.40' },
     }),
     makeMail({
       at: h(1.4),
@@ -249,7 +249,7 @@ https://invoice-portal-eu.example/view/2026-11-0871
 Met vriendelijke groet,
 Afdeling Facturatie`,
       attachments: [{ name: 'original.eml', size: '11 kB' }],
-      headers: { senderHost: 'MBX3-UTR.nk.example', senderIp: '10.20.7.42' },
+      headers: { senderHost: 'MBX3-UTR.nk.example', senderIp: '10.20.8.42' },
     }),
     makeMail({
       at: h(2.6),
@@ -324,7 +324,7 @@ Ik kreeg net een sms dat mijn "Noordkabel-account" verloopt en dat ik moet inlog
 Groet,
 ${reporter2.displayName}
 ${reporter2.department}`,
-      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.7.40' },
+      headers: { senderHost: 'MBX1-UTR.nk.example', senderIp: '10.20.8.40' },
     }),
     makeMail({
       at: h(6.1),
@@ -383,7 +383,7 @@ export function composeSent(
       subject,
       at,
       messageId: `${id}@noordkabel.example`,
-      senderIp: '10.20.7.42',
+      senderIp: '10.20.8.42',
       senderHost: 'MBX3-UTR.nk.example',
       internal: true,
       inReplyTo: inReplyTo ?? undefined,

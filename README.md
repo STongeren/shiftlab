@@ -2,6 +2,18 @@
 
 An offline SOC shift simulator for training L1 and L2 analysts.
 
+![The unified audit log of one mailbox: the owner's Outlook session, the owner's phone, and a third session from a hosting address that set the inbox rule](docs/screens/29-officeactivity-sessies.jpg)
+
+Real KQL on Sentinel-shaped tables. Here one mailbox in the unified audit log: two sessions of its owner, and a third one from a hosting address that read the mail and set the rule.
+
+![The phishing mail a colleague reported, with the original headers: SPF and DKIM pass, DMARC bestguesspass, for a lookalike domain](docs/screens/30-mail-headers.jpg)
+
+A mailbox, a chat with colleagues and a ticket. The reported mail carries its original headers; the domain in them is the clue.
+
+![The debrief: what follows from what was missed, next to where the expert hesitated](docs/screens/32-debrief-gevolgen.jpg)
+
+The debrief shows what happens after the shift because of what was missed, and where an experienced analyst would have hesitated.
+
 A shift is not a quiz. You get a queue of 20 to 40 incidents, a Sentinel-style workplace with real KQL and real table schemas, mail, chat with colleagues, a customer file, and a clock. Somewhere in the noise there are zero, one or two real incidents. You triage, investigate, escalate, report, and hand over. Afterwards the debrief lays the attack timeline next to yours.
 
 Everything runs in the browser from a single folder. No server, no cloud, no data leaves the machine. All data is synthetic, generated from a seed, for a fictional telecom operator.

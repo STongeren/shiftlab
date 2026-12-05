@@ -336,7 +336,8 @@ export function Workplace() {
         {tourSteps.length > 0 && tourStep >= 0 && (
           <span className="tour" title={tourSteps[tourStep].task}>
             <b>
-              Rondleiding {tourDone.filter(Boolean).length}/{tourSteps.length}
+              Stap {tourStep + 1} van {tourSteps.length}
+              {tourDone.every(Boolean) ? ', rondleiding af' : ''}
             </b>
             {tourDone[tourStep] ? (
               <span className="ok">

@@ -266,7 +266,17 @@ function ownDay(c: ScriptCtx, e: Employee, label: string): void {
   for (let min = -270; min < 240; min += c.rng.int(9, 22)) {
     const t = c.shiftStart + min * MINUTE + c.rng.int(0, 59_000)
     const ctx = c.ctx(`${label}:${min}`, t)
-    office.emitMailAccess(ctx, t, e, ip, c.rng.chance(0.85) ? 'outlook' : 'mobile')
+    // Outlook on the laptop keeps the day's session; the phone has its own
+    const client = c.rng.chance(0.85) ? 'outlook' : 'mobile'
+    const day = Math.floor(t / 86_400_000)
+    office.emitMailAccess(
+      ctx,
+      t,
+      e,
+      ip,
+      client,
+      client === 'outlook' ? signin.daySession(e, t) : signin.stableId(`mobile:${e.upn}:${day}`),
+    )
     // Outlook on the laptop refreshes its token now and then: the normal picture to hold the replay against
     if (ctx.rng.chance(0.35))
       ctx.emit(

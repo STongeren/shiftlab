@@ -204,3 +204,10 @@ Een derde dienst, vrijdag 13:00 tot 17:00, op niveau 1, 2a en 2b. Een postvak va
 
 - **Dienst B** heeft de persistence nu ook in Sysmon op JMP-01. Het zijn drie events: wns.exe geschreven door PowerShell, ImagePath en Start van WinNetSvc gezet door services.exe, en de eerste lookup van het C2-domein door wns.exe zelf.
 - **ServiceDesk_CL**: de notities van de simwissel, de reset en de geplande wijziging zijn nu rommelig, zoals een medewerker ze tijdens een gesprek typt.
+
+### Wat de beelden lieten zien (v0.1.11)
+
+- **Eén sessie per toegang.** Elke Outlook-synchronisatie van het slachtoffer had een eigen SessionId, dus OfficeActivity per sessie gaf tientallen rijen in plaats van drie. Nu houdt Outlook op de laptop de sessie van de dag vast (dezelfde id als de Entra-sessie) en de telefoon een eigen sessie. De aanvaller staat er als derde sessie naast.
+- **De mailservers in de headers bestonden niet.** De Postfix-gateway heette mailgw-ext1 en had een publiek adres; in de CMDB en in DNS heet hij MX-01 (10.30.1.25). De Exchange-servers zaten in het subnet van de scanner, en MBX3-UTR had twee adressen. Nu is de gateway MX-01 en staan MX1-UTR en MBX1 tot en met MBX3 in 10.20.8.0/24.
+- **De teller van de rondleiding** telde afgevinkte stappen ("2/10"), terwijl de tekst stap 3 was. Nu staat er "Stap 3 van 10".
+- Gezien voor blok I: geen favicon (een 404 bij elke start), twee keuzelijsten in het chatpaneel zonder label voor een schermlezer, en kopjes in hoofdletters in de debrief.
