@@ -8,6 +8,8 @@ import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
+import { runs, seeds } from './bots/seeds'
+import { tourProgress } from '../src/shifts'
 
 const SMALL = { world: { employees: 160, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 // Friday 11 December 2026, 13:00 Amsterdam = 12:00 UTC
@@ -93,13 +95,13 @@ function careful(level: LevelId, seed: string) {
   p.at(12)
   p.triage()
   const sent = p.query(
-    `EmailEvents | where SenderFromDomain == "${c.lookalike}" | project NetworkMessageId, RecipientEmailAddress, DeliveryAction, LatestDeliveryAction`,
+    `EmailEvents | where SenderFromDomain == "${c.lookalike}" | summarize arg_max(TimeGenerated, *) by NetworkMessageId, RecipientEmailAddress | project NetworkMessageId, RecipientEmailAddress, DeliveryAction, DeliveryLocation`,
   )
   expect(sent.map((r) => r.RecipientEmailAddress).sort()).toEqual(
     recipients.map((u) => s.dataset.world.employeeByUpn.get(u)!.email).sort(),
   )
   expect(
-    sent.every((r) => r.DeliveryAction === 'Delivered' && r.LatestDeliveryAction === 'Delivered'),
+    sent.every((r) => r.DeliveryAction === 'Delivered' && r.DeliveryLocation === 'Quarantine'),
   ).toBe(true)
   const zap = p.query(
     `EmailPostDeliveryEvents | where NetworkMessageId in ((EmailEvents | where SenderFromDomain == "${c.lookalike}" | project NetworkMessageId)) | project RecipientEmailAddress, ActionType, Action, DeliveryLocation`,
@@ -229,12 +231,12 @@ function careful(level: LevelId, seed: string) {
 }
 
 describe('vrijdagmiddag, played through', () => {
-  for (const [level, seed] of [
+  for (const [level, seed] of runs('vrijdag', ['1', '2a', '2b'] as const, [
     ['1', 'vrijdag-01'],
     ['2a', 'vrijdag-02'],
     ['2a', 'vrijdag-05'],
     ['2b', 'vrijdag-03'],
-  ] as const) {
+  ])) {
     it(`a careful analyst stops the payment and scores full marks (${level}, ${seed})`, () => {
       const { g } = careful(level, seed)
       expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
@@ -263,6 +265,44 @@ describe('vrijdagmiddag, played through', () => {
     const ack = st().mails.find((m) => m.subject === 'RE: Rekeningwijziging Fiberwerken')
     expect(ack?.fromName).toBe(c.apClerkName)
     expect(ack?.from).toBe('crediteuren@noordkabel.example')
+  })
+
+  it('level 0: every tour step can be done, in order, with what is on screen', () => {
+    const s = session('vrijdag-01', '0')
+    const p = play(s)
+    const c = s.run!.cast
+    const steps = s.run!.tourSteps
+    expect(steps.length).toBe(9)
+    expect(s.run!.spec.factor).toBe(2)
+    // no friction, no second incident
+    expect(s.run!.injects.some(({ inject }) => inject.kind === 'outage')).toBe(false)
+    p.at(2)
+    st().focusMail(st().mails.find((m) => m.subject.startsWith('Gemeld als phishing'))!.id)
+    // the tour's own queries find the chain
+    for (const q of s.run!.shift.tour!.queries)
+      expect(p.query(q.query).length, q.title).toBeGreaterThan(0)
+    p.at(20)
+    p.it('revoke', c.victimSam, 0)
+    st().sendMail(
+      ['crediteuren@noordkabel.example'],
+      'Rekeningwijziging Fiberwerken',
+      'Niet uitvoeren.',
+      null,
+    )
+    st().setTicket({
+      incident: null,
+      who: c.victim,
+      what: 'Phishing, postvak overgenomen.',
+      when: '10:32 UTC',
+      where: 'OfficeActivity',
+      impact: 'Postvak ingezien.',
+      nextStep: 'Crediteuren gewaarschuwd.',
+    })
+    st().saveTicket()
+    const done = tourProgress(steps, st().journal)
+    expect(done.every(Boolean), JSON.stringify(done)).toBe(true)
+    // every task fits the footer line: short enough to read at a glance
+    for (const t of steps) expect(t.task.length, t.task).toBeLessThanOrEqual(160)
   })
 
   it('IT refuses what cannot be done: a session of an outside sender, an unknown account, blocking our own address', () => {
@@ -302,32 +342,33 @@ describe('vrijdagmiddag, played through', () => {
     expect(ids).not.toContain('rule-stays')
   })
 
-  it('a hasty analyst closes the rule as noise and the money goes', () => {
-    const s = session('vrijdag-04', '2a')
-    const p = play(s)
-    const c = s.run!.cast
-    p.at(14)
-    p.triage()
-    const bec = p.incidentOf('Inbox rule', c.victimSam)!
-    st().closeIncident(
-      bec.number,
-      'FalsePositive',
-      'IncorrectAlertLogic',
-      'eigen regel van de gebruiker',
-    )
-    // and resets the colleague with the honest rule, to be safe
-    p.at(130)
-    p.triage()
-    const own = p.incidentOf('Inbox rule', c.ruleMakerSam)!
-    p.it('revoke', c.ruleMaker, own.number)
-    p.at(200)
-    st().setHandover({ open: '-', done: '-', pending: '-', first: '-' })
-    st().submitHandover()
-    const g = gradeFromStore(st())!
-    expect(g.consequences.map((x) => x.id).sort()).toEqual(
-      ['maker-reset', 'payment-gone', 'rule-stays', 'still-in'].sort(),
-    )
-    expect(g.consequences.find((x) => x.id === 'payment-gone')!.text).toContain(c.fraudIban)
-    expect(g.total).toBeLessThan(40)
-  })
+  for (const seed of seeds('vrijdag', ['vrijdag-04']))
+    it(`a hasty analyst closes the rule as noise and the money goes (${seed})`, () => {
+      const s = session(seed, '2a')
+      const p = play(s)
+      const c = s.run!.cast
+      p.at(14)
+      p.triage()
+      const bec = p.incidentOf('Inbox rule', c.victimSam)!
+      st().closeIncident(
+        bec.number,
+        'FalsePositive',
+        'IncorrectAlertLogic',
+        'eigen regel van de gebruiker',
+      )
+      // and resets the colleague with the honest rule, to be safe
+      p.at(130)
+      p.triage()
+      const own = p.incidentOf('Inbox rule', c.ruleMakerSam)!
+      p.it('revoke', c.ruleMaker, own.number)
+      p.at(200)
+      st().setHandover({ open: '-', done: '-', pending: '-', first: '-' })
+      st().submitHandover()
+      const g = gradeFromStore(st())!
+      expect(g.consequences.map((x) => x.id).sort()).toEqual(
+        ['maker-reset', 'payment-gone', 'rule-stays', 'still-in'].sort(),
+      )
+      expect(g.consequences.find((x) => x.id === 'payment-gone')!.text).toContain(c.fraudIban)
+      expect(g.total).toBeLessThan(40)
+    })
 })

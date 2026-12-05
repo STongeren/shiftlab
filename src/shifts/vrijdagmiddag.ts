@@ -268,12 +268,12 @@ export const vrijdagmiddag: Shift = {
     startLocal: '13:00',
     hours: 4,
     seeds: { prefix: 'vrijdag', count: 20 },
-    levels: ['1', '2a', '2b'],
+    levels: ['0', '1', '2a', '2b'],
     density: 1,
     briefing: `Vrijdagmiddag, 13:00 tot 17:00. Je neemt de wachtrij over van de ochtendploeg; de overdracht staat in het SOC-postvak.
 Je werk: de wachtrij bijhouden, meldingen van collega's serieus nemen, en wat echt is via de juiste desk laten afhandelen. Voor accounts, postvakken en de mailfilter is dat IT-beheer, via #servicedesk.
 
-De klok loopt sneller dan de wandklok: op niveau 1 vier keer, op niveau 2 zes keer. Logs tonen UTC, de klok rechtsboven Amsterdam. In de winter is dat UTC plus een uur.`,
+De klok loopt sneller dan de wandklok: op de rondleiding twee keer, op niveau 1 vier keer, op niveau 2 zes keer. Logs tonen UTC, de klok rechtsboven Amsterdam. In de winter is dat UTC plus een uur.`,
   },
 
   cast(world, rng) {
@@ -539,7 +539,7 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       id: 'ap-asks',
       kind: 'chat',
       atMin: 100,
-      levels: ['1'],
+      levels: ['0', '1'],
       channel: 'servicedesk',
       from: { role: 'servicedesk2' },
       unlessDone: 'warn-ap',
@@ -662,7 +662,7 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       label: 'In UrlClickEvents nakijken wie op de link klikte',
       match: { kind: 'logs.run', text: 'UrlClickEvents' },
       incident: 'bec',
-      levels: ['1', '2a'],
+      levels: ['0', '1', '2a'],
       weight: 2,
       why: 'Drie klikken. Elke klikker is een kandidaat; alleen de aanmeldingen erna zeggen wie het wachtwoord kwijt is.',
     },
@@ -1004,6 +1004,12 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
   },
 
   byLevel: {
+    '0': {
+      debrief: {
+        firstQuarter:
+          'Op de rondleiding lag alles klaar: de gemelde mail in het SOC-postvak, de postvakregel in de wachtrij. Het ging erom dat je ziet waar elk stuk van de keten staat: de mail in EmailEvents, het terughalen in EmailPostDeliveryEvents, de klik in UrlClickEvents, de aanmelding in SigninLogs, de regel in OfficeActivity. En dat crediteuren de enige is die de betaling kan stoppen.',
+      },
+    },
     '1': {
       debrief: {
         firstQuarter:
@@ -1016,6 +1022,98 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
           'Op 2b kwam de regel pas na tweeen binnen en ontbraken de klikken. Wat er wel was: de gemelde mail in het SOC-postvak en de vraag van de servicedesk over een verdwenen mail. Wie de ontvangers in SigninLogs nakeek, vond de aanmelding uit Frankfurt een uur voor de alert.',
       },
     },
+  },
+
+  tour: {
+    steps: [
+      {
+        window: 'mail',
+        task: 'Open in het SOC-postvak de melding "Gemeld als phishing" en bekijk de headers: SPF en DKIM pass, DMARC bestguesspass. Voor welk domein?',
+        done: { kind: 'mail.open', text: 'Gemeld als phishing' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op EmailEvents voor dat domein: bij hoeveel mensen kwam de mail aan? Na de ZAP staat elke mail er twee keer in: let op DeliveryLocation.',
+        done: { kind: 'logs.run', text: 'EmailEvents' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op EmailPostDeliveryEvents: Defender haalde de mail later terug (Phish ZAP). Hoe laat, en was dat op tijd?',
+        done: { kind: 'logs.run', text: 'EmailPostDeliveryEvents' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op UrlClickEvents: wie klikte op de link, en vanaf welk adres?',
+        done: { kind: 'logs.run', text: 'UrlClickEvents' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op SigninLogs voor de klikkers: wie meldde zich daarna aan vanaf een vreemd adres, zonder bekend toestel?',
+        done: { kind: 'logs.run', text: 'SigninLogs' },
+      },
+      {
+        window: 'logs',
+        task: 'Draai een query op OfficeActivity voor dat account: welke postvakregel zette de aanvaller neer, en vanaf welk IP?',
+        done: { kind: 'logs.run', text: 'OfficeActivity' },
+      },
+      {
+        window: 'chat',
+        task: 'Vraag in #servicedesk met "Verzoek IT-beheer" om de sessies van het account in te trekken. Het account mag zonder domein.',
+        done: { kind: 'chat.it-request' },
+      },
+      {
+        window: 'mail',
+        task: 'Mail crediteuren@noordkabel.example: de rekeningwijziging van Fiberwerken niet uitvoeren. Alleen crediteuren kan de betaling stoppen.',
+        done: { kind: 'mail.send', text: 'crediteuren' },
+      },
+      {
+        window: 'ticket',
+        task: 'Zet in het ticket wie, wat, wanneer, waar en de volgende stap, en sla het op.',
+        done: { kind: 'ticket.save' },
+      },
+    ],
+    queries: [
+      {
+        table: 'EmailEvents',
+        title: 'Waar de mail nu is',
+        query: `EmailEvents
+| where TimeGenerated > ago(6h)
+| where Subject has "raamovereenkomst"
+| summarize arg_max(TimeGenerated, *) by NetworkMessageId, RecipientEmailAddress
+| project TimeGenerated, RecipientEmailAddress, SenderFromDomain, DeliveryAction, DeliveryLocation, ThreatTypes`,
+      },
+      {
+        table: 'EmailPostDeliveryEvents',
+        title: 'Teruggehaald na bezorging',
+        query: `EmailPostDeliveryEvents
+| where TimeGenerated > ago(6h)
+| project TimeGenerated, RecipientEmailAddress, ActionType, Action, DeliveryLocation, NetworkMessageId`,
+      },
+      {
+        table: 'UrlClickEvents',
+        title: 'Wie klikte',
+        query: `UrlClickEvents
+| where TimeGenerated > ago(6h)
+| where Url has "tekenportaal"
+| project TimeGenerated, AccountUpn, Url, ActionType, IPAddress`,
+      },
+      {
+        table: 'SigninLogs',
+        title: 'Aanmeldingen van buiten',
+        query: `SigninLogs
+| where TimeGenerated > ago(6h)
+| where ResultType == "0" and IPAddress startswith "203.0.113."
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, DeviceDetail`,
+      },
+      {
+        table: 'OfficeActivity',
+        title: 'Nieuwe postvakregels',
+        query: `OfficeActivity
+| where TimeGenerated > ago(6h)
+| where Operation in ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+| project TimeGenerated, UserId, ClientIP, Operation, Parameters`,
+      },
+    ],
   },
 
   notifications: {

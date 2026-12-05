@@ -47,7 +47,7 @@ Phishing email delivered to inbox (NK-008), Inbound mail spoofing own domain (NK
 3. Klikken: UrlClickEvents op de URL. Wie klikte, vanaf welk IP, ClickAllowed of geblokkeerd.
 4. Inlog na klik: SigninLogs van de klikkers in de twee uur erna. Nieuw IP, ander land, MFA-push geweigerd.
 5. Bij geslaagde inlog vanaf vreemd IP: sessies intrekken en wachtwoord resetten via Verzoek IT-beheer in #servicedesk, escaleer naar L2.
-6. Nagekomen verwijdering: EmailPostDeliveryEvents op de NetworkMessageId. Phish ZAP betekent dat Defender de mail later terugtrok; EmailEvents blijft Delivered zeggen.
+6. Nagekomen verwijdering: EmailPostDeliveryEvents op de NetworkMessageId. Phish ZAP betekent dat Defender de mail later terugtrok. In EmailEvents komt dan een tweede rij voor dezelfde mail en ontvanger, met DeliveryLocation Quarantine; tel met summarize arg_max(TimeGenerated, *) by NetworkMessageId, RecipientEmailAddress, anders tel je elke mail dubbel.
 7. Blokkeer het afzenderdomein en haal de overige exemplaren weg via Verzoek IT-beheer (afzender blokkeren, mail uit alle postvakken halen).
 8. Ticket: aantal ontvangers, aantal klikkers, aantal geslaagde inlogs, IOC's.
 

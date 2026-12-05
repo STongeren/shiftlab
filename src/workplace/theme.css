@@ -306,6 +306,11 @@ textarea {
 .wp-strip .fb {
   color: var(--text-2);
   animation: slidein 0.25s ease-out;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .wp-strip .fb.warn {
   color: var(--warn);
@@ -316,8 +321,21 @@ textarea {
 .wp-strip .right {
   margin-left: auto;
   display: flex;
+  flex: none;
   gap: 14px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.examples {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px 0;
+}
+.examples .btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* common building blocks */
@@ -1063,6 +1081,8 @@ textarea {
   gap: 8px;
   color: var(--text-2);
   min-width: 0;
+  flex: 0 1 auto;
+  max-width: 62%;
 }
 .wp-strip .tour b {
   color: var(--accent);
@@ -1073,6 +1093,10 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wp-strip .tour .where {
+  font-style: normal;
+  color: var(--text-1);
 }
 .wp-strip .tour .ok {
   color: var(--ok, #6ccf8e);

@@ -90,6 +90,10 @@ Verzoeken per `to`:
 
 Een account als doel mag met of zonder domein. Een mail-`reply` komt van `fromName`, bijvoorbeeld `{apClerkName}`, vanaf het adres waar de speler heen mailde.
 
+Test een nieuwe dienst met een speelronde in `tests/playthrough-<dienst>.test.ts`: een zorgvuldige en een haastige speler, via de store. Haal de seeds uit `tests/bots/seeds.ts` (`seeds()` en `runs()`). Dan loopt `SWEEP=8 npx vitest run tests/playthrough-` je dienst op elk niveau over acht seeds. Een seed die faalt is een fout in de dienst, niet in de test.
+
+De `queries` van een rondleiding staan op niveau 0 als knoppen boven de editor in Logs. Een klik laadt de query; Run voert hem uit.
+
 Elke inject kan `unlessDone` dragen: het id van een verwachte handeling. Heeft de speler die al gedaan, dan blijft de inject weg. Zo komt niemand vragen wat het SOC al verteld heeft.
 
 Een journaalregel van een incidenthandeling draagt `incidentTitle` en `incidentEntities`. Een `match.text` kan zo twee incidenten van dezelfde regel uit elkaar houden op het account: `{ruleMakerSam}`.

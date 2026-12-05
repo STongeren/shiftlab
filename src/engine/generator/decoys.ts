@@ -36,7 +36,15 @@ export const nightAdmin: Decoy = {
   apply(ds, rng) {
     const admins = ds.world.employees.filter((e) => e.isAdmin && e.department === 'IT')
     const admin = rng.pick(admins)
-    const t = inShift(ds, rng)
+    // The hourly rule raises it at the next full hour: the logon has to fall early enough that
+    // the incident is in the queue with half an hour of the shift left, or nobody can close it.
+    const lastHour = Math.floor((ds.shiftEnd - 30 * MINUTE) / (60 * MINUTE)) * 60 * MINUTE
+    const latest = Math.min(
+      ds.shiftStart + (ds.shiftEnd - ds.shiftStart) * 0.9,
+      lastHour - 10 * MINUTE,
+    )
+    const earliest = ds.shiftStart + (ds.shiftEnd - ds.shiftStart) * 0.1
+    const t = Math.floor(earliest + Math.max(0, latest - earliest) * rng.float(0, 1))
     const ctx = ds.ctx(t, 'decoy:night-admin')
     const jump = ds.world.hostByName.get('JMP-01')!
     const target = ds.world.hostByName.get(rng.pick(['SRV-APP07', 'SRV-APP12', 'SQL-03']))!

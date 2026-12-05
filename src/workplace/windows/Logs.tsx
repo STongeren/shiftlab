@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { formatDatetime, formatTimespan, type KValue } from '../../engine/kql'
 import type { Row } from '../../engine/generator'
 import { Icon } from '../icons'
-import { TIME_PRESETS, useWorkplace } from '../store'
+import { TIME_PRESETS, useSession, useWorkplace } from '../store'
 import { Grid, KV, type GridColumn } from '../ui'
 
 function cell(v: KValue, type: string): string {
@@ -26,6 +26,9 @@ export function Logs() {
   const expandRow = useWorkplace((s) => s.expandRow)
   const bookmarkRow = useWorkplace((s) => s.bookmarkRow)
   const bookmarkQuery = useWorkplace((s) => s.bookmarkQuery)
+  const session = useSession()
+  // the tour's example queries: on level 0 they sit above the editor, one click loads one
+  const examples = session.run?.tourSteps.length ? (session.run.shift.tour?.queries ?? []) : []
   const [chooser, setChooser] = useState(false)
   const [note, setNote] = useState('')
   const [page, setPage] = useState(0)
@@ -150,6 +153,24 @@ export function Logs() {
           </span>
         )}
       </div>
+      {examples.length > 0 && (
+        <div className="examples">
+          <span className="small muted">Voorbeelden van de rondleiding</span>
+          {examples.map((q) => (
+            <button
+              key={q.title}
+              className={`btn sm${logs.query === q.query ? ' on' : ''}`}
+              title={`${q.table}: laadt de query in de editor; Run voert hem uit`}
+              onClick={() => {
+                setQuery(q.query)
+                setPage(0)
+              }}
+            >
+              {q.title}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         className="editor"
         style={{ height: Math.min(Math.max(lines, 5), 12) * 18 + 18, flex: 'none' }}

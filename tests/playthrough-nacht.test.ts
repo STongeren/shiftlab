@@ -9,6 +9,7 @@ import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
 import { gradeFields } from '../src/engine/grader'
+import { runs, seeds } from './bots/seeds'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 // Tuesday 8 December 2026, 23:00 Amsterdam = 22:00 UTC
@@ -81,7 +82,7 @@ const typed = (msisdn: string) => `06${msisdn.slice(4)}`
 afterEach(() => st().end())
 
 describe('rustige nacht, level 1, played through', () => {
-  for (const seed of ['nacht-01', 'nacht-02', 'nacht-07']) {
+  for (const seed of seeds('nacht', ['nacht-01', 'nacht-02', 'nacht-07', 'nacht-05'])) {
     it(`a careful night scores full marks (${seed})`, () => {
       const s = session(seed)
       const p = play(s)
@@ -229,7 +230,7 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     // 23:25 the alert, then the call: the same account (on 2b the sign-in logs come late)
     p.at(25)
     p.triage()
-    if (level === '2b') p.at(40)
+    if (level === '2b') p.at(46) // the sign-in logs are a quarter late: wait for them
     const idp = p.incident('Unfamiliar sign-in')
     expect(idp, 'identity protection incident').toBeTruthy()
     // a provider alert carries the provider's fields, not those of a scheduled rule
@@ -270,7 +271,7 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     if (level === '2a') expect(sims.map((r) => r.ChangeType)).toContain('SimSwap')
     else expect(sims).toEqual([]) // the feed is down on 2b
     p.ask('fraudedesk', 'sim', typed(c.victimMsisdn), idp!.number)
-    p.at(level === '2b' ? 48 : 33)
+    p.at(level === '2b' ? 54 : 33)
     expect(p.chat('fraudedesk').some((m) => m.text.includes('SimSwap vanmiddag 16:22'))).toBe(true)
 
     st().setChannel('cert')
@@ -345,11 +346,14 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     return { s, g: gradeFromStore(st())! }
   }
 
-  for (const [level, seed] of [
+  for (const [level, seed] of runs('nacht', ['2a', '2b'] as const, [
     ['2a', 'nacht-01'],
     ['2a', 'nacht-07'],
     ['2b', 'nacht-02'],
-  ] as const) {
+    // regressions from the sweep: a late night admin (05), late sign-in logs (06)
+    ['2a', 'nacht-05'],
+    ['2b', 'nacht-06'],
+  ])) {
     it(`a careful analyst follows the trail and scores full marks (${level}, ${seed})`, () => {
       const { s, g } = careful(level, seed)
       expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
@@ -391,34 +395,35 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('a hasty analyst who resets the caller and closes the alert is graded down', () => {
-    const s = session('nacht-01', '2a')
-    const p = play(s)
-    p.at(25)
-    const idp = p.incident('Unfamiliar sign-in')!
-    st().assignToMe(idp.number)
-    st().closeIncident(
-      idp.number,
-      'BenignPositive',
-      'SuspiciousButExpected',
-      'NL-adres, MFA gelukt',
-    )
-    p.at(170)
-    st().setHandover({
-      open: 'Niets.',
-      done: 'VPN-beller doorgezet naar de servicedesk voor een reset.',
-      pending: 'Niets.',
-      first: 'Niets.',
+  for (const seed of seeds('nacht', ['nacht-01']))
+    it(`a hasty analyst who resets the caller and closes the alert is graded down (${seed})`, () => {
+      const s = session(seed, '2a')
+      const p = play(s)
+      p.at(25)
+      const idp = p.incident('Unfamiliar sign-in')!
+      st().assignToMe(idp.number)
+      st().closeIncident(
+        idp.number,
+        'BenignPositive',
+        'SuspiciousButExpected',
+        'NL-adres, MFA gelukt',
+      )
+      p.at(170)
+      st().setHandover({
+        open: 'Niets.',
+        done: 'VPN-beller doorgezet naar de servicedesk voor een reset.',
+        pending: 'Niets.',
+        first: 'Niets.',
+      })
+      st().submitHandover()
+      const g = gradeFromStore(st())!
+      const byId = Object.fromEntries(g.correctness.items.map((i) => [i.id, i]))
+      expect(byId['no-close-takeover-bp'].ok).toBe(false)
+      expect(g.consequences.map((c) => c.id).sort()).toEqual(
+        ['lines-open', 'session-runs', 'swaps-unseen'].sort(),
+      )
+      expect(g.total).toBeLessThan(40)
     })
-    st().submitHandover()
-    const g = gradeFromStore(st())!
-    const byId = Object.fromEntries(g.correctness.items.map((i) => [i.id, i]))
-    expect(byId['no-close-takeover-bp'].ok).toBe(false)
-    expect(g.consequences.map((c) => c.id).sort()).toEqual(
-      ['lines-open', 'session-runs', 'swaps-unseen'].sort(),
-    )
-    expect(g.total).toBeLessThan(40)
-  })
 
   it('level 1 is untouched: no takeover, the caller is back in after the reset', () => {
     const s = session('nacht-01', '1')

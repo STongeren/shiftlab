@@ -197,9 +197,9 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
     UserLevelAction: '',
     UserLevelPolicy: '',
     // Sentinel keeps the row as it was streamed: what happens later is in EmailPostDeliveryEvents.
-    LatestDeliveryLocation:
-      threat?.location ?? (action === 'Junked' ? 'Junk folder' : 'Inbox/folder'),
-    LatestDeliveryAction: action,
+    // "Not available in the Streaming API" (Microsoft Learn), and Sentinel's connector streams: empty here.
+    LatestDeliveryLocation: '',
+    LatestDeliveryAction: '',
     ReportId: r.uuid(),
   }
   ctx.emit('EmailEvents', t, row)
@@ -224,42 +224,61 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
 }
 
 /** Zero-hour auto purge or an admin's remediation of a delivered mail. */
+export type PostDeliveryKind = 'Phish ZAP' | 'Malware ZAP' | 'Manual remediation'
+
+/**
+ * A message pulled back after delivery. Two traces, as Sentinel gets them over
+ * the Streaming API: the action in EmailPostDeliveryEvents, and a new
+ * EmailEvents record for the same message and recipient with the new location
+ * (the stream sends one "whenever an email's verdict or delivery location
+ * changes"). Counting EmailEvents rows per message then counts it twice;
+ * arg_max(TimeGenerated, *) by NetworkMessageId, RecipientEmailAddress gives
+ * the latest state.
+ */
 export function emitPostDelivery(
   ctx: HourCtx,
   t: number,
   mailRow: Row,
-  kind: 'Phish ZAP' | 'Spam ZAP' | 'Malware ZAP' | 'Manual Remediation',
+  kind: PostDeliveryKind,
   rng = ctx.rng,
 ): Row {
-  const quarantine = kind === 'Phish ZAP' || kind === 'Malware ZAP'
+  const manual = kind === 'Manual remediation'
+  const threat = kind === 'Malware ZAP' ? 'Malware' : 'Phish'
+  const methods = manual
+    ? ''
+    : JSON.stringify(
+        kind === 'Malware ZAP'
+          ? { Malware: ['File detonation'] }
+          : { Phish: ['URL detonation reputation'] },
+      )
+  const location = manual ? 'Deleted items' : 'Quarantine'
+  const restream = t + rng.int(20_000, 90_000)
+  ctx.emit('EmailEvents', restream, {
+    ...mailRow,
+    Timestamp: restream,
+    DeliveryLocation: location,
+    ThreatTypes: manual ? mailRow.ThreatTypes : threat,
+    DetectionMethods: manual ? mailRow.DetectionMethods : methods,
+    ConfidenceLevel: manual ? mailRow.ConfidenceLevel : JSON.stringify({ [threat]: 'High' }),
+    ReportId: rng.uuid(),
+  })
   return ctx.emit('EmailPostDeliveryEvents', t, {
     Timestamp: t,
     NetworkMessageId: mailRow.NetworkMessageId,
     InternetMessageId: mailRow.InternetMessageId,
-    Action:
-      kind === 'Manual Remediation'
-        ? 'Soft delete'
-        : quarantine
-          ? 'Moved to quarantine'
-          : 'Moved to junk folder',
+    Action: manual ? 'Soft delete' : 'Moved to quarantine',
     ActionType: kind,
-    ActionTrigger: kind === 'Manual Remediation' ? 'AdminAction' : 'SpecialAction',
+    ActionTrigger: manual ? 'AdminAction' : 'SpecialAction',
+    ApproverUpn: '',
     ActionResult: 'Success',
     RecipientEmailAddress: mailRow.RecipientEmailAddress,
-    DeliveryLocation:
-      kind === 'Manual Remediation' ? 'Deleted items' : quarantine ? 'Quarantine' : 'Junk folder',
-    ThreatTypes: kind === 'Spam ZAP' ? 'Spam' : kind === 'Malware ZAP' ? 'Malware' : 'Phish',
-    DetectionMethods:
-      kind === 'Manual Remediation'
-        ? ''
-        : JSON.stringify(
-            kind === 'Spam ZAP'
-              ? { Spam: ['General filter'] }
-              : kind === 'Malware ZAP'
-                ? { Malware: ['File detonation'] }
-                : { Phish: ['URL detonation reputation'] },
-          ),
+    DeliveryLocation: location,
+    ThreatTypes: manual ? '' : threat,
+    DetectionMethods: methods,
     ReportId: rng.uuid(),
+    SenderFromAddress: mailRow.SenderFromAddress,
+    EmailDirection: mailRow.EmailDirection,
+    SourceLocation: manual ? '' : 'Inbox',
   })
 }
 
@@ -460,14 +479,6 @@ export const mailSource: Source = {
               location: 'Junk folder',
             },
       })
-    }
-    // Bulk that was delivered and then reclassified as spam: moved to junk later.
-    // Last in the hour, so it draws after everything else.
-    if (r.chance(0.25 * ctx.density)) {
-      const t = ctx.hourStart + r.int(0, 3599_000)
-      const row = emitMail(ctx, t, { direction: 'Inbound', bulk: true })
-      if (row.DeliveryAction === 'Delivered')
-        emitPostDelivery(ctx, t + r.int(20, 240) * 60_000, row, 'Spam ZAP')
     }
   },
 }

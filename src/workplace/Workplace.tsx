@@ -158,7 +158,16 @@ export function Workplace() {
 
   const tourSteps = useMemo(() => session.run?.tourSteps ?? [], [session.run])
   const tourDone = useMemo(() => tourProgress(tourSteps, journal), [tourSteps, journal])
-  const tourStep = tourSteps.findIndex((s) => s.window === active)
+  // the step to show: the first open one in this window, else the first open one anywhere;
+  // when everything here is done, the last done step of this window with its check
+  const tourStep = (() => {
+    const here = tourSteps.findIndex((s, i) => s.window === active && !tourDone[i])
+    if (here >= 0) return here
+    const next = tourDone.findIndex((d) => !d)
+    if (next >= 0) return next
+    return tourSteps.findLastIndex((s) => s.window === active)
+  })()
+  const tourElsewhere = tourStep >= 0 && tourSteps[tourStep].window !== active
   const shiftEnd = session.dataset.shiftEnd
   const progress = Math.min(
     1,
@@ -334,7 +343,12 @@ export function Workplace() {
                 <Icon.check size={12} /> {tourSteps[tourStep].task}
               </span>
             ) : (
-              <span>{tourSteps[tourStep].task}</span>
+              <span>
+                {tourElsewhere && (
+                  <i className="where">{WINDOW_TITLES[tourSteps[tourStep].window]}: </i>
+                )}
+                {tourSteps[tourStep].task}
+              </span>
             )}
           </span>
         )}

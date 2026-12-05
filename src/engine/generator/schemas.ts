@@ -149,12 +149,16 @@ export const EmailPostDeliveryEvents = schema('EmailPostDeliveryEvents', {
   Action: s,
   ActionType: s,
   ActionTrigger: s,
+  ApproverUpn: s,
   ActionResult: s,
   RecipientEmailAddress: s,
   DeliveryLocation: s,
   ThreatTypes: s,
   DetectionMethods: s,
   ReportId: s,
+  SenderFromAddress: s,
+  EmailDirection: s,
+  SourceLocation: s,
 })
 
 export const EmailUrlInfo = schema('EmailUrlInfo', {

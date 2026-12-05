@@ -433,11 +433,18 @@ SecurityEvent
     query: `EmailEvents
 | where TimeGenerated > ago(1h)
 | where ThreatTypes has "Phish" and DeliveryAction == "Delivered"
+| where DeliveryLocation !in ("Quarantine", "Junk folder")
 | project TimeGenerated, RecipientEmailAddress, SenderFromAddress, SenderIPv4, Subject, UrlCount, AttachmentCount, AuthenticationDetails, NetworkMessageId`,
     evaluate(v) {
       const rows = v
         .rows('EmailEvents', v.hourStart, v.hourEnd)
-        .filter((r) => String(r.ThreatTypes).includes('Phish') && r.DeliveryAction === 'Delivered')
+        .filter(
+          (r) =>
+            String(r.ThreatTypes).includes('Phish') &&
+            r.DeliveryAction === 'Delivered' &&
+            r.DeliveryLocation !== 'Quarantine' &&
+            r.DeliveryLocation !== 'Junk folder',
+        )
       // Defender for Office bundles a campaign: one alert per sender and
       // subject, with every recipient as a mailbox entity.
       return [...groupBy(rows, (r) => `${r.SenderFromAddress}|${r.Subject}`).values()].map(

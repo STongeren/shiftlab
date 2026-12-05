@@ -10,6 +10,7 @@ import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
 import { tourProgress } from '../src/shifts'
+import { runs, seeds } from './bots/seeds'
 
 const SMALL = { world: { employees: 120, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
 const START = Date.UTC(2026, 11, 10, 7, 0)
@@ -38,10 +39,27 @@ const st = () => useWorkplace.getState()
 
 function play(s: Session) {
   st().start(s)
+  let last = 0
+  let watching = false
+  const pickUp = () => {
+    for (const i of currentIncidents(s.dataset, st().clock.now))
+      if (i.status !== 'Closed' && !i.ownerUpn) st().assignToMe(i.number)
+  }
   return {
+    /** Look at the queue every ten minutes from now on, as a careful analyst does between tasks. */
+    watch() {
+      watching = true
+    },
     at(min: number) {
+      if (watching)
+        for (let t = Math.floor(last / 10) * 10 + 10; t < min; t += 10) {
+          s.clock.set(START + t * MINUTE)
+          st().tick(s.clock.state())
+          pickUp()
+        }
       s.clock.set(START + min * MINUTE)
       st().tick(s.clock.state())
+      last = min
     },
     incident(title: string) {
       return currentIncidents(s.dataset, st().clock.now).find((i) => i.title.includes(title))
@@ -68,155 +86,166 @@ function play(s: Session) {
 
 afterEach(() => st().end())
 
-describe('dienst B, level 2a, played through', () => {
-  it('a careful analyst gets the chain, the replies and a good score', () => {
-    const s = session('2a')
-    const victim = s.run!.cast.victim
-    const p = play(s)
+describe('dienst B, level 2a and 2b, played through', () => {
+  for (const [level, seed] of runs('phish', ['2a', '2b'] as const, [
+    ['2a', 'phish-01'],
+    ['2b', 'phish-03'],
+    // regression from the sweep: noise incidents between rounds (02)
+    ['2a', 'phish-02'],
+  ]))
+    it(`a careful analyst gets the chain, the replies and a good score (${level}, ${seed})`, () => {
+      const s = session(level, seed)
+      const victim = s.run!.cast.victim
+      const p = play(s)
+      p.watch()
 
-    // 08:02 the handover
-    p.at(2)
-    const handover = st().mails.find((m) => m.subject.startsWith('Overdracht'))
-    expect(handover).toBeTruthy()
-    st().focusMail(handover!.id)
-    p.triage()
-    st().setChannel('soc')
-    st().sendChat('Dagdienst zit, ik neem de wachtrij over.', null)
+      // 08:02 the handover
+      p.at(2)
+      const handover = st().mails.find((m) => m.subject.startsWith('Overdracht'))
+      expect(handover).toBeTruthy()
+      st().focusMail(handover!.id)
+      p.triage()
+      st().setChannel('soc')
+      st().sendChat('Dagdienst zit, ik neem de wachtrij over.', null)
 
-    // 08:21 the change on the DC is announced
-    p.at(21)
-    expect(p.chat('noc-change').some((m) => m.text.includes('CHG-26-1201'))).toBe(true)
+      // 08:21 the change on the DC is announced
+      p.at(21)
+      expect(p.chat('noc-change').some((m) => m.text.includes('CHG-26-1201'))).toBe(true)
 
-    // 09:05 the net group alert is there; check it against the change and close it
-    p.at(65)
-    const dc = p.incident('domain controller')
-    expect(dc, 'net group incident on 2a').toBeTruthy()
-    p.triage()
-    p.noc('change', 'dc-01.nk.example', dc!.number)
-    p.at(70)
-    expect(p.chat('noc').some((m) => m.text.includes('CHG-26-1201'))).toBe(true)
-    st().closeIncident(
-      dc!.number,
-      'BenignPositive',
-      'SuspiciousButExpected',
-      'net group tijdens CHG-26-1201, bevestigd door NOC',
-    )
+      // 09:05 the net group alert is there; check it against the change and close it
+      p.at(65)
+      p.triage()
+      const dc = p.incident('domain controller')
+      if (level === '2a') expect(dc, 'net group incident on 2a').toBeTruthy()
+      if (dc) {
+        p.noc('change', 'dc-01.nk.example', dc.number)
+        p.at(70)
+        expect(p.chat('noc').some((m) => m.text.includes('CHG-26-1201'))).toBe(true)
+        st().closeIncident(
+          dc.number,
+          'BenignPositive',
+          'SuspiciousButExpected',
+          'net group tijdens CHG-26-1201, bevestigd door NOC',
+        )
+      }
 
-    // 09:10 the self-report, the reported mail and the IdP alert
-    p.at(70)
-    const reported = st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))
-    expect(reported).toBeTruthy()
-    st().focusMail(reported!.id)
-    const idp = p.incident('Unfamiliar sign-in')
-    expect(idp).toBeTruthy()
-    p.triage()
+      // 09:10 the self-report, the reported mail and the IdP alert
+      p.at(70)
+      const reported = st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))
+      expect(reported).toBeTruthy()
+      st().focusMail(reported!.id)
+      const idp = p.incident('Unfamiliar sign-in')
+      expect(idp).toBeTruthy()
+      p.triage()
 
-    const clicks = p.query('UrlClickEvents | where Url has "noordkabel-servicedesk.example"')
-    expect(clicks?.totalRows).toBeGreaterThanOrEqual(3)
-    const signin = p.query(`SigninLogs | where UserPrincipalName == "${victim}"`)
-    expect(signin?.rows.some((r) => String(r.ResultType) === '500121')).toBe(true)
-    st().bookmarkRow(
-      signin!.rows.find((r) => String(r.ResultType) === '0')!,
-      'SigninLogs',
-      'aanmelding na MFA-moeheid',
-    )
-    const rdp = p.query('SecurityEvent | where Computer has "jmp-01" and EventID == 4624')
-    expect(rdp?.totalRows).toBeGreaterThan(0)
-    st().bookmarkQuery('RDP naar JMP-01')
-    st().openEntity({ kind: 'account', value: victim })
+      const clicks = p.query('UrlClickEvents | where Url has "noordkabel-servicedesk.example"')
+      expect(clicks?.totalRows).toBeGreaterThanOrEqual(3)
+      const signin = p.query(`SigninLogs | where UserPrincipalName == "${victim}"`)
+      expect(signin?.rows.some((r) => String(r.ResultType) === '500121')).toBe(true)
+      st().bookmarkRow(
+        signin!.rows.find((r) => String(r.ResultType) === '0')!,
+        'SigninLogs',
+        'aanmelding na MFA-moeheid',
+      )
+      const rdp = p.query('SecurityEvent | where Computer has "jmp-01" and EventID == 4624')
+      expect(rdp?.totalRows).toBeGreaterThan(0)
+      st().bookmarkQuery('RDP naar JMP-01')
+      st().openEntity({ kind: 'account', value: victim })
 
-    // 09:20 escalate, then isolate and block via NOC
-    p.at(80)
-    st().setChannel('cert')
-    st().sendChat('', {
-      kind: 'escalate',
-      incident: idp!.number,
-      subtype: '',
-      target: '',
-      text: `${victim} klikte op phishing, MFA-moeheid, aanmelding vanuit Nigeria, VPN en RDP naar JMP-01, nieuwe service. Actieve inbraak.`,
+      // 09:20 escalate, then isolate and block via NOC
+      p.at(80)
+      st().setChannel('cert')
+      st().sendChat('', {
+        kind: 'escalate',
+        incident: idp!.number,
+        subtype: '',
+        target: '',
+        text: `${victim} klikte op phishing, MFA-moeheid, aanmelding vanuit Nigeria, VPN en RDP naar JMP-01, nieuwe service. Actieve inbraak.`,
+      })
+      p.noc('isolate', 'JMP-01', idp!.number)
+      p.noc('block-ip', '203.0.113.140', idp!.number)
+      p.at(90)
+      // 09:05 the rest of the chain raises its own incidents
+      p.at(125)
+      p.triage()
+      const noc = p.chat('noc').map((m) => m.text)
+      expect(noc.some((t) => t.includes('JMP-01 isoleren'))).toBe(true)
+      // the NOC does not contradict the shift's own answers, and does not ask for a number it has
+      expect(noc.some((t) => t.includes('Geen change gevonden'))).toBe(false)
+      expect(noc.some((t) => t.includes('Incidentnummer erbij graag'))).toBe(false)
+      expect(noc.filter((t) => /uitgevoerd, gelogd/.test(t))).toEqual([])
+      // every message names real people, no placeholders
+      expect(
+        st()
+          .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
+          .map((m) => m.text),
+      ).toEqual([])
+      // escalated before the ticket was written: CERT asks first
+      expect(
+        p
+          .chat('cert')
+          .some((m) => m.text.includes('heb ik nog nodig') || m.text.includes('ik mis alleen')),
+      ).toBe(true)
+      expect(noc.some((t) => t.includes('203.0.113.140 geblokkeerd'))).toBe(true)
+
+      // 11:30 ticket and handover
+      p.at(210)
+      st().setTicket({
+        incident: idp!.number,
+        who: `${victim}, beheeraccount op JMP-01`,
+        what: 'True positive: phishing, MFA-moeheid, VPN, RDP naar JMP-01, beacon naar C2. Actieve inbraak.',
+        when: 'Mail 07:14 UTC, aanmelding 08:02 UTC, RDP 08:24 UTC, exfil 09:15 UTC',
+        where: 'UrlClickEvents, SigninLogs, SecurityEvent 4624 op JMP-01, CommonSecurityLog',
+        impact: 'Beheeraccount overgenomen, 180 MB naar buiten.',
+        nextStep:
+          'JMP-01 isolatie via NOC, C2 geblokkeerd, CERT heeft het, reset wachtwoord en MFA.',
+      })
+      st().saveTicket()
+      p.at(215)
+      // the ticket answers CERT's questions, so the piket takes over without a second ask
+      expect(p.chat('cert').some((m) => m.id.startsWith('cert-takeover'))).toBe(true)
+      st().setHandover({
+        open: `Incident ${idp!.number} bij CERT, isolatie bevestigd.`,
+        done: 'Geescaleerd naar CERT, isolatie aangevraagd, C2 geblokkeerd, bewijs met bookmarks.',
+        pending: 'Forensics bij CERT, reset van het beheeraccount.',
+        first: 'Controleer de andere klikkers in SigninLogs.',
+      })
+      st().submitHandover()
+
+      const g = gradeFromStore(st())!
+      const missed = g.correctness.items.filter((i) => !i.ok).map((i) => i.id)
+      expect(missed).toEqual([])
+      expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
+      expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
+      expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      expect(g.total).toBe(100)
     })
-    p.noc('isolate', 'JMP-01', idp!.number)
-    p.noc('block-ip', '203.0.113.140', idp!.number)
-    p.at(90)
-    // 09:05 the rest of the chain raises its own incidents
-    p.at(125)
-    p.triage()
-    const noc = p.chat('noc').map((m) => m.text)
-    expect(noc.some((t) => t.includes('JMP-01 isoleren'))).toBe(true)
-    // the NOC does not contradict the shift's own answers, and does not ask for a number it has
-    expect(noc.some((t) => t.includes('Geen change gevonden'))).toBe(false)
-    expect(noc.some((t) => t.includes('Incidentnummer erbij graag'))).toBe(false)
-    expect(noc.filter((t) => /uitgevoerd, gelogd/.test(t))).toEqual([])
-    // every message names real people, no placeholders
-    expect(
-      st()
-        .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
-        .map((m) => m.text),
-    ).toEqual([])
-    // escalated before the ticket was written: CERT asks first
-    expect(
-      p
-        .chat('cert')
-        .some((m) => m.text.includes('heb ik nog nodig') || m.text.includes('ik mis alleen')),
-    ).toBe(true)
-    expect(noc.some((t) => t.includes('203.0.113.140 geblokkeerd'))).toBe(true)
 
-    // 11:30 ticket and handover
-    p.at(210)
-    st().setTicket({
-      incident: idp!.number,
-      who: `${victim}, beheeraccount op JMP-01`,
-      what: 'True positive: phishing, MFA-moeheid, VPN, RDP naar JMP-01, beacon naar C2. Actieve inbraak.',
-      when: 'Mail 07:14 UTC, aanmelding 08:02 UTC, RDP 08:24 UTC, exfil 09:15 UTC',
-      where: 'UrlClickEvents, SigninLogs, SecurityEvent 4624 op JMP-01, CommonSecurityLog',
-      impact: 'Beheeraccount overgenomen, 180 MB naar buiten.',
-      nextStep: 'JMP-01 isolatie via NOC, C2 geblokkeerd, CERT heeft het, reset wachtwoord en MFA.',
+  for (const seed of seeds('phish', ['phish-01']))
+    it(`a hasty analyst who closes the attack as noise is graded down (${seed})`, () => {
+      const s = session('2a', seed)
+      const p = play(s)
+      p.at(75)
+      const idp = p.incident('Unfamiliar sign-in')!
+      st().closeIncident(idp.number, 'FalsePositive', 'InaccurateData', 'reisde waarschijnlijk')
+      const dc = p.incident('domain controller')!
+      st().setChannel('cert')
+      st().sendChat('', {
+        kind: 'escalate',
+        incident: dc.number,
+        subtype: '',
+        target: '',
+        text: 'Verdachte net group op de DC',
+      })
+      p.at(230)
+      const g = gradeFromStore(st())!
+      const byId = Object.fromEntries(g.correctness.items.map((i) => [i.id, i]))
+      // the forbidden close counts against the player
+      expect(byId['no-close-attack-fp'].ok).toBe(false)
+      expect(byId['dismiss-netgroup'].ok).toBe(false)
+      expect(byId['escalate-cert'].ok).toBe(true)
+      expect(g.total).toBeLessThan(50)
     })
-    st().saveTicket()
-    p.at(215)
-    // the ticket answers CERT's questions, so the piket takes over without a second ask
-    expect(p.chat('cert').some((m) => m.id.startsWith('cert-takeover'))).toBe(true)
-    st().setHandover({
-      open: `Incident ${idp!.number} bij CERT, isolatie bevestigd.`,
-      done: 'Geescaleerd naar CERT, isolatie aangevraagd, C2 geblokkeerd, bewijs met bookmarks.',
-      pending: 'Forensics bij CERT, reset van het beheeraccount.',
-      first: 'Controleer de andere klikkers in SigninLogs.',
-    })
-    st().submitHandover()
-
-    const g = gradeFromStore(st())!
-    const missed = g.correctness.items.filter((i) => !i.ok).map((i) => i.id)
-    expect(missed).toEqual([])
-    expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
-    expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
-    expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
-    expect(g.total).toBe(100)
-  })
-
-  it('a hasty analyst who closes the attack as noise is graded down', () => {
-    const s = session('2a')
-    const p = play(s)
-    p.at(75)
-    const idp = p.incident('Unfamiliar sign-in')!
-    st().closeIncident(idp.number, 'FalsePositive', 'InaccurateData', 'reisde waarschijnlijk')
-    const dc = p.incident('domain controller')!
-    st().setChannel('cert')
-    st().sendChat('', {
-      kind: 'escalate',
-      incident: dc.number,
-      subtype: '',
-      target: '',
-      text: 'Verdachte net group op de DC',
-    })
-    p.at(230)
-    const g = gradeFromStore(st())!
-    const byId = Object.fromEntries(g.correctness.items.map((i) => [i.id, i]))
-    // the forbidden close counts against the player
-    expect(byId['no-close-attack-fp'].ok).toBe(false)
-    expect(byId['dismiss-netgroup'].ok).toBe(false)
-    expect(byId['escalate-cert'].ok).toBe(true)
-    expect(g.total).toBeLessThan(50)
-  })
 
   it('on 2b the friction is real but the chain can still be found', () => {
     const s = session('2b')
@@ -294,56 +323,64 @@ describe('dienst B, level 0 and 1, played through', () => {
     expect(done.every(Boolean), JSON.stringify(done)).toBe(true)
   })
 
-  it('a careful L1 gets full marks on level 1', () => {
-    const s = session('1')
-    const p = play(s)
-    const victim = s.run!.cast.victim
-    p.at(2)
-    st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
-    st().setChannel('soc')
-    st().sendChat('Dagdienst zit.', null)
-    p.triage()
-    p.at(30)
-    p.triage()
-    p.at(70)
-    p.triage()
-    st().focusMail(st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))!.id)
-    p.query('UrlClickEvents | where Url has "noordkabel-servicedesk.example"')
-    p.query(`SigninLogs | where UserPrincipalName == "${victim}"`)
-    st().bookmarkQuery('MFA-moeheid en succes vanuit het buitenland')
-    st().openEntity({ kind: 'account', value: victim })
-    p.at(80)
-    const idp = p.incident('Unfamiliar sign-in')!
-    st().setChannel('cert')
-    st().sendChat('', { kind: 'escalate', incident: idp.number, subtype: '', target: '', text: '' })
-    p.at(100)
-    p.triage()
-    p.at(130)
-    p.triage()
-    p.at(200)
-    st().setTicket({
-      incident: idp.number,
-      who: `${victim} en JMP-01`,
-      what: 'Phishing, MFA-moeheid, inbraak op JMP-01. Bevestigd incident.',
-      when: 'Aanmelding 08:02 UTC',
-      where: 'SigninLogs, UrlClickEvents',
-      impact: 'Beheeraccount mogelijk overgenomen.',
-      nextStep: 'CERT heeft het, reset wachtwoord en MFA.',
+  for (const seed of seeds('phish', ['phish-01']))
+    it(`a careful L1 gets full marks on level 1 (${seed})`, () => {
+      const s = session('1', seed)
+      const p = play(s)
+      p.watch()
+      const victim = s.run!.cast.victim
+      p.at(2)
+      st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
+      st().setChannel('soc')
+      st().sendChat('Dagdienst zit.', null)
+      p.triage()
+      p.at(30)
+      p.triage()
+      p.at(70)
+      p.triage()
+      st().focusMail(st().mails.find((m) => m.subject.includes('wachtwoord verloopt'))!.id)
+      p.query('UrlClickEvents | where Url has "noordkabel-servicedesk.example"')
+      p.query(`SigninLogs | where UserPrincipalName == "${victim}"`)
+      st().bookmarkQuery('MFA-moeheid en succes vanuit het buitenland')
+      st().openEntity({ kind: 'account', value: victim })
+      p.at(80)
+      const idp = p.incident('Unfamiliar sign-in')!
+      st().setChannel('cert')
+      st().sendChat('', {
+        kind: 'escalate',
+        incident: idp.number,
+        subtype: '',
+        target: '',
+        text: '',
+      })
+      p.at(100)
+      p.triage()
+      p.at(130)
+      p.triage()
+      p.at(200)
+      st().setTicket({
+        incident: idp.number,
+        who: `${victim} en JMP-01`,
+        what: 'Phishing, MFA-moeheid, inbraak op JMP-01. Bevestigd incident.',
+        when: 'Aanmelding 08:02 UTC',
+        where: 'SigninLogs, UrlClickEvents',
+        impact: 'Beheeraccount mogelijk overgenomen.',
+        nextStep: 'CERT heeft het, reset wachtwoord en MFA.',
+      })
+      st().saveTicket()
+      p.at(210)
+      p.triage()
+      st().setHandover({
+        open: `Incident ${idp.number} bij CERT.`,
+        done: 'Geescaleerd naar CERT.',
+        pending: 'Reset bij IT, forensics bij CERT.',
+        first: 'Controleer de andere klikkers.',
+      })
+      st().submitHandover()
+      const g = gradeFromStore(st())!
+      expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
+      expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
+      expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      expect(g.total).toBeGreaterThanOrEqual(95)
     })
-    st().saveTicket()
-    p.at(210)
-    p.triage()
-    st().setHandover({
-      open: `Incident ${idp.number} bij CERT.`,
-      done: 'Geescaleerd naar CERT.',
-      pending: 'Reset bij IT, forensics bij CERT.',
-      first: 'Controleer de andere klikkers.',
-    })
-    st().submitHandover()
-    const g = gradeFromStore(st())!
-    expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
-    expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
-    expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
-    expect(g.total).toBeGreaterThanOrEqual(95)
-  })
 })

@@ -38,13 +38,15 @@ ResultType in v1: "0" succes, "50126" fout wachtwoord, "50053" vergrendeld, "500
 
 Mailgateway (Defender for Office 365). Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, SenderMailFromAddress, SenderFromAddress, SenderDisplayName, SenderMailFromDomain, SenderFromDomain, SenderIPv4, RecipientEmailAddress, RecipientObjectId, Subject, EmailDirection, DeliveryAction, DeliveryLocation, ThreatTypes, ThreatNames, DetectionMethods, ConfidenceLevel, EmailAction, EmailActionPolicy, Connectors, AuthenticationDetails (dynamic: SPF, DKIM, DMARC, CompAuth), AttachmentCount, UrlCount, OrgLevelAction, OrgLevelPolicy, UserLevelAction, UserLevelPolicy, ReportId, LatestDeliveryAction, LatestDeliveryLocation.
 
-LatestDeliveryAction en LatestDeliveryLocation geven waar de mail nu is. Na een ZAP staat DeliveryAction nog op Delivered, en staat de laatste locatie op Quarantine of Junk.
+LatestDeliveryAction en LatestDeliveryLocation zijn leeg. Volgens Microsoft Learn zijn ze "not available in the Streaming API", en de Defender XDR-connector van Sentinel streamt.
+
+Bij een ZAP of handmatige verwijdering streamt er een nieuwe rij voor dezelfde NetworkMessageId en ontvanger, met de nieuwe DeliveryLocation (Quarantine) en het nieuwe oordeel. Wie mails telt, neemt eerst `summarize arg_max(TimeGenerated, *) by NetworkMessageId, RecipientEmailAddress`, zoals Microsoft aanraadt. Dit gedrag volgt uit de documentatie, maar is niet gecontroleerd in een echte werkruimte.
 
 SPF wordt beoordeeld op SenderMailFromDomain (envelope), DMARC op alignment van SenderFromDomain (header) met SPF of DKIM. DeliveryAction: Delivered, Junked, Blocked, Replaced.
 
 ### EmailPostDeliveryEvents
 
-Wat er na bezorging met een mail gebeurde. Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, Action, ActionType (Phish ZAP, Spam ZAP, Malware ZAP, Manual Remediation), ActionTrigger, ActionResult, RecipientEmailAddress, DeliveryLocation, ThreatTypes, DetectionMethods, ReportId. Komt binnen ongeveer vijf minuten.
+Wat er na bezorging met een mail gebeurde. Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, Action, ActionType (Phish ZAP, Malware ZAP, Manual remediation; de drie die Microsoft Learn noemt), ActionTrigger, ApproverUpn, ActionResult, RecipientEmailAddress, DeliveryLocation, ThreatTypes, DetectionMethods, ReportId, SenderFromAddress, EmailDirection, SourceLocation. Komt binnen ongeveer vijf minuten.
 
 ### EmailUrlInfo
 
