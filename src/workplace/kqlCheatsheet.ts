@@ -227,6 +227,16 @@ SecurityEvent
 | sort by TimeGenerated desc`,
   },
   {
+    title: 'Wie opent lsass, met welk masker (Sysmon 10)',
+    table: 'Event',
+    query: `Event
+| where Source == "Microsoft-Windows-Sysmon" and EventID == 10
+| parse EventData with * 'Name="SourceImage">' SourceImage '<' * 'Name="TargetImage">' TargetImage '<' * 'Name="GrantedAccess">' GrantedAccess '<' *
+| where TargetImage endswith "lsass.exe"
+| summarize Count = count(), Hosts = dcount(Computer) by SourceImage, GrantedAccess
+| sort by Count asc`,
+  },
+  {
     title: 'Run-sleutels en services in het register, zeldzaamste eerst (Sysmon 13)',
     table: 'Event',
     query: `Event

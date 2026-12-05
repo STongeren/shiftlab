@@ -13,6 +13,7 @@ import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
 import { nonInteractiveSource, privacyVpnSource, signinSource } from './sources/signin'
 import { sysmonSource } from './sources/sysmon'
+import { sysmonAccessSource } from './sources/sysmonAccess'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
 import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row, type Value } from './types'
@@ -29,6 +30,7 @@ export const DEFAULT_SOURCES: Source[] = [
   crmSource,
   officeSource,
   sysmonSource,
+  sysmonAccessSource,
 ]
 
 export interface DatasetOptions {

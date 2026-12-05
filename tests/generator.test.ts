@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   Dataset,
+  DEFAULT_SOURCES,
   HOUR,
   Rng,
   util,
@@ -616,6 +617,55 @@ describe('estate DNS, Sysmon beyond 1 and 3, agent notes', () => {
       `Event | where EventID == 22 | parse EventData with * 'Name="QueryName">' QueryName '<' * 'Name="QueryStatus">' QueryStatus '<' * | take 5`,
     )
     expect(dns.every((r) => String(r.QueryName).includes('.') && r.QueryStatus === '0')).toBe(true)
+  })
+
+  it('writes Sysmon 7, 10 and 12: lsass is opened by Defender and the sensor with a query mask only', () => {
+    const access = q(
+      `Event | where EventID == 10 | parse EventData with * 'Name="SourceImage">' SourceImage '<' * 'Name="TargetImage">' TargetImage '<' * 'Name="GrantedAccess">' GrantedAccess '<' * | summarize n = count() by SourceImage, TargetImage, GrantedAccess`,
+    )
+    expect(access.length).toBeGreaterThan(0)
+    for (const r of access) {
+      expect(String(r.TargetImage)).toMatch(/lsass\.exe$/)
+      expect(String(r.SourceImage)).toMatch(/(MsMpEng|MsSense)\.exe$/)
+      expect(['0x1000', '0x1400']).toContain(r.GrantedAccess)
+    }
+    const loads = q(
+      `Event | where EventID == 7 | parse EventData with * 'Name="Image">' Image '<' * 'Name="ImageLoaded">' ImageLoaded '<' * | summarize n = count() by Image, ImageLoaded`,
+    )
+    for (const r of loads) {
+      expect(String(r.Image)).toMatch(/WerFault\.exe$/)
+      expect(String(r.ImageLoaded)).toMatch(/(dbghelp|dbgcore)\.dll$/)
+    }
+    // every key the servicing stack creates, it deletes again
+    const keys = q(
+      `Event | where EventID == 12 | parse EventData with * 'Name="EventType">' EventType '<' * 'Name="TargetObject">' TargetObject '<' * | summarize kinds = make_set(EventType) by TargetObject`,
+    )
+    for (const r of keys)
+      expect([...(r.kinds as string[])].sort()).toEqual(['CreateKey', 'DeleteKey'])
+  })
+
+  it('adds no alert for the lsass access of Defender and the sensor', () => {
+    const plain = build('infra', {
+      sources: DEFAULT_SOURCES.filter((s) => s.name !== 'sysmon-access'),
+    })
+    plain.ensure(now)
+    // a fresh copy with every source: the shared one above has had queries run on it
+    const full = build('infra')
+    full.ensure(now)
+    const names = (d: typeof ds) =>
+      d
+        .table('SecurityAlert')
+        .rows.map((a) => `${String(a.AlertName)} @ ${String(a.CompromisedEntity)}`)
+        .sort()
+    const before = names(plain)
+    const extra = names(full).filter((n) => {
+      const i = before.indexOf(n)
+      if (i < 0) return true
+      before.splice(i, 1)
+      return false
+    })
+    expect(extra).toEqual([])
+    expect(before).toEqual([])
   })
 })
 
