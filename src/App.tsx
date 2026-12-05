@@ -41,14 +41,16 @@ function toLocalInput(ms: number): string {
 function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
   // the name stays on this machine, so a second shift does not ask for it again
   const [name, setName] = useState(() => savedName())
-  const [shiftId, setShiftId] = useState(SHIFTS[0].meta.id)
+  // the last choice comes back, with the next seed: a second run is a different afternoon
+  const [last] = useState(() => savedChoice())
+  const [shiftId, setShiftId] = useState(last.shift)
   const shift = SHIFTS.find((s) => s.meta.id === shiftId) ?? SHIFTS[0]
-  const [level, setLevel] = useState<LevelId>(shift.meta.levels[0])
-  const [seedIndex, setSeedIndex] = useState(0)
+  const [level, setLevel] = useState<LevelId>(last.level)
   const seeds = useMemo(() => seedsOf(shift.meta), [shift])
-  const [seed, setSeed] = useState(seeds[0])
+  const [seedIndex, setSeedIndex] = useState(() => last.nextSeed % seeds.length)
+  const [seed, setSeed] = useState(() => seeds[last.nextSeed % seeds.length])
   const [start, setStart] = useState(() => toLocalInput(defaultStart(shift.meta)))
-  const [factor, setFactor] = useState(LEVELS[shift.meta.levels[0]].factor)
+  const [factor, setFactor] = useState(LEVELS[last.level].factor)
   const [density, setDensity] = useState(shift.meta.density ?? 1)
 
   const pickShift = (id: string) => {
@@ -175,6 +177,7 @@ function Start({ onStart }: { onStart: (o: SessionOptions) => void }) {
             disabled={!name.trim()}
             onClick={() => {
               saveName(name.trim())
+              saveChoice({ shift: shift.meta.id, level, nextSeed: seedIndex + 1 })
               onStart({
                 seed: seed.trim() || randomSeed(),
                 shiftStart: new Date(start).getTime(),
@@ -319,5 +322,38 @@ function saveName(name: string) {
     localStorage.setItem(NAME_KEY, name)
   } catch {
     /* private mode: the name is simply asked again */
+  }
+}
+
+const CHOICE_KEY = 'shiftlab.choice'
+
+interface Choice {
+  shift: string
+  level: LevelId
+  /** Index of the seed to offer next time on this shift. */
+  nextSeed: number
+}
+
+function savedChoice(): Choice {
+  const first: Choice = { shift: SHIFTS[0].meta.id, level: SHIFTS[0].meta.levels[0], nextSeed: 0 }
+  try {
+    const c = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? 'null') as Partial<Choice> | null
+    const s = SHIFTS.find((x) => x.meta.id === c?.shift)
+    if (!c || !s) return first
+    const level = s.meta.levels.includes(c.level as LevelId)
+      ? (c.level as LevelId)
+      : s.meta.levels[0]
+    const nextSeed = Number.isInteger(c.nextSeed) && c.nextSeed! >= 0 ? c.nextSeed! : 0
+    return { shift: s.meta.id, level, nextSeed }
+  } catch {
+    return first
+  }
+}
+
+function saveChoice(c: Choice) {
+  try {
+    localStorage.setItem(CHOICE_KEY, JSON.stringify(c))
+  } catch {
+    /* private mode: the first shift is offered again */
   }
 }

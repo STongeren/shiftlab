@@ -136,6 +136,24 @@ export const EmailEvents = schema('EmailEvents', {
   OrgLevelPolicy: s,
   UserLevelAction: s,
   UserLevelPolicy: s,
+  LatestDeliveryLocation: s,
+  LatestDeliveryAction: s,
+  ReportId: s,
+})
+
+// What happened to a mail after delivery: ZAP, an admin's remediation, a redelivery.
+export const EmailPostDeliveryEvents = schema('EmailPostDeliveryEvents', {
+  Timestamp: t,
+  NetworkMessageId: s,
+  InternetMessageId: s,
+  Action: s,
+  ActionType: s,
+  ActionTrigger: s,
+  ActionResult: s,
+  RecipientEmailAddress: s,
+  DeliveryLocation: s,
+  ThreatTypes: s,
+  DetectionMethods: s,
   ReportId: s,
 })
 
@@ -161,6 +179,32 @@ export const UrlClickEvents = schema('UrlClickEvents', {
   IsClickedThrough: b,
   UrlChain: d,
   ReportId: s,
+})
+
+// The Microsoft 365 unified audit log as the Office 365 connector delivers it.
+// Parameters is JSON text: a list of {Name, Value}, read with todynamic().
+export const OfficeActivity = schema('OfficeActivity', {
+  RecordType: s,
+  Operation: s,
+  OfficeWorkload: s,
+  ResultStatus: s,
+  UserId: s,
+  UserKey: s,
+  UserType: s,
+  ClientIP: s,
+  OfficeObjectId: s,
+  Parameters: s,
+  OperationProperties: s,
+  ClientInfoString: s,
+  ExternalAccess: s,
+  OrganizationId: s,
+  OriginatingServer: s,
+  Site_Url: s,
+  SourceFileName: s,
+  SourceRelativeUrl: s,
+  ItemType: s,
+  SessionId: s,
+  OfficeId: s,
 })
 
 export const DnsEvents = schema('DnsEvents', {
@@ -467,6 +511,8 @@ export const ALL_SCHEMAS: TableSchema[] = [
   EmailEvents,
   EmailUrlInfo,
   UrlClickEvents,
+  EmailPostDeliveryEvents,
+  OfficeActivity,
   DnsEvents,
   CommonSecurityLog,
   Syslog,

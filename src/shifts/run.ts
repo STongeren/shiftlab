@@ -185,7 +185,7 @@ export class ShiftRun {
   }
 
   /** The answer a shift prescribes for a request, if any. */
-  replyFor(to: 'fraud' | 'noc', request: string, target: string): ReplyInject | null {
+  replyFor(to: ReplyInject['to'], request: string, target: string): ReplyInject | null {
     const t = sameTarget(target)
     const hit =
       this.replies.find((r) => {
@@ -193,11 +193,23 @@ export class ShiftRun {
         if (!r.target) return true
         // the target may name this seed's cast: {victimMsisdn}
         const want = sameTarget(this.fill(r.target))
-        // a host may be asked for by its FQDN: jmp-01.nk.example
-        return want === t || t.startsWith(`${want}.`)
+        // a host may be asked for by its FQDN: jmp-01.nk.example; an account by its name without the domain
+        return (
+          want === t ||
+          t.startsWith(`${want}.`) ||
+          (want.includes('@') && want.split('@')[0] === t) ||
+          (t.includes('@') && t.split('@')[0] === want) ||
+          t.endsWith(`@${want}`)
+        )
       }) ?? null
     // the answer names this seed's people, like every other text of the shift
-    return hit ? { ...hit, text: this.fill(hit.text) } : null
+    return hit
+      ? {
+          ...hit,
+          text: this.fill(hit.text),
+          ...(hit.fromName ? { fromName: this.fill(hit.fromName) } : {}),
+        }
+      : null
   }
 
   get tourSteps(): TourStep[] {
@@ -227,8 +239,8 @@ export class ShiftRun {
         subject: this.fill(f.subject),
         at: sent,
         messageId: `${sent.toString(36)}.${Math.abs(hash(f.subject)).toString(36)}@${this.fill(f.from.address).split('@')[1]}`,
-        senderIp: f.from.ip,
-        senderHost: f.from.host ?? `mail.${this.fill(f.from.address).split('@')[1]}`,
+        senderIp: this.fill(f.from.ip),
+        senderHost: this.fill(f.from.host ?? `mail.${f.from.address.split('@')[1]}`),
         spf: f.auth?.spf ?? 'pass',
         dkim: f.auth?.dkim ?? 'pass',
         dmarc: f.auth?.dmarc ?? 'pass',
@@ -257,7 +269,7 @@ ${this.fill(f.body)}`
       headers: external
         ? {
             internal: false,
-            senderIp: ext.ip ?? '203.0.113.77',
+            senderIp: ext.ip ? this.fill(ext.ip) : '203.0.113.77',
             senderHost: ext.host ?? `mail.${from.upn.split('@')[1]}`,
             spf: inject.auth?.spf ?? 'pass',
             dkim: inject.auth?.dkim ?? 'pass',
@@ -343,7 +355,8 @@ function hash(text: string): number {
 }
 
 /** Keys whose strings are patterns or code, not text for the player: left alone. */
-const NOT_TEXT = new Set(['match', 'forms', 'done', 'query', 'queries', 'id', 'kind'])
+// match is filled too: an expected action may name this seed's account in its text.
+const NOT_TEXT = new Set(['forms', 'done', 'query', 'queries', 'id', 'kind'])
 
 /** A copy of the shift with every display text passed through fill; functions stay as they are. */
 function fillTexts<T>(value: T, fill: (t: string) => string): T {
@@ -358,13 +371,13 @@ function fillTexts<T>(value: T, fill: (t: string) => string): T {
   return value
 }
 
+/** One shared empty tour, so a memo on the steps stays put between renders. */
+const NO_TOUR: TourStep[] = []
+
 /**
  * A request target as the desk would read it: no spaces or dashes, lower case,
  * and a Dutch phone number in one form whether it was typed as 06, +316 or 00316.
  */
-/** One shared empty tour, so a memo on the steps stays put between renders. */
-const NO_TOUR: TourStep[] = []
-
 export function sameTarget(target: string): string {
   const t = target.replace(/[\s-]+/g, '').toLowerCase()
   if (!/^(\+|00)?\d{9,13}$/.test(t)) return t

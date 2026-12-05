@@ -43,9 +43,20 @@ function num(v: KValue): number | null {
   return toNumber(v)
 }
 
+/**
+ * KQL runs RE2, which takes flags inline at the start: (?i)factuur. JavaScript
+ * does not, so a leading flag group becomes a RegExp flag.
+ */
+export function re2(pattern: string, flags = ''): RegExp {
+  const m = /^\(\?([imsU]+)\)/.exec(pattern)
+  if (!m) return new RegExp(pattern, flags)
+  const extra = [...new Set(m[1].replace('U', ''))].filter((f) => !flags.includes(f)).join('')
+  return new RegExp(pattern.slice(m[0].length), flags + extra)
+}
+
 function regexOf(pattern: string, flags = ''): RegExp {
   try {
-    return new RegExp(pattern, flags)
+    return re2(pattern, flags)
   } catch {
     return /(?!)/
   }

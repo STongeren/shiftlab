@@ -238,6 +238,28 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
         },
       ]
     }
+    case 'it-request': {
+      const d = roster.servicedesk[0] ?? from
+      const what = IT_WHAT[a.subtype] ?? 'Het verzoek'
+      return [
+        {
+          delayMs: rng.int(MINUTE, 4 * MINUTE),
+          from: d,
+          text: a.incident
+            ? `${what} voor ${a.target}: opgepakt door IT-beheer, gelogd onder ${inc}.`
+            : `${what} voor ${a.target}: graag het incidentnummer erbij, dan zet ik het door naar IT-beheer.`,
+        },
+        ...(a.incident && !ctx?.scripted
+          ? [
+              {
+                delayMs: rng.int(6 * MINUTE, 15 * MINUTE),
+                from: d,
+                text: `${what} voor ${a.target} is uitgevoerd door IT-beheer.`,
+              },
+            ]
+          : []),
+      ]
+    }
     case 'noc-request': {
       const n = roster.noc[0]
       const what =
@@ -273,11 +295,13 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
 
 /** Which part of the day a shift is, and which shift handed over to it. */
 export function shiftPart(shiftStart: number): {
-  part: 'dag' | 'avond' | 'nacht'
-  previous: 'dagdienst' | 'avonddienst' | 'nachtdienst'
+  part: 'dag' | 'middag' | 'avond' | 'nacht'
+  previous: 'ochtenddienst' | 'dagdienst' | 'avonddienst' | 'nachtdienst'
 } {
   const hour = localParts(shiftStart).hour
-  if (hour >= 6 && hour < 14) return { part: 'dag', previous: 'nachtdienst' }
+  if (hour >= 6 && hour < 11) return { part: 'dag', previous: 'nachtdienst' }
+  // a shift that starts around noon takes over from the morning, not from the night
+  if (hour >= 11 && hour < 14) return { part: 'middag', previous: 'ochtenddienst' }
   if (hour >= 14 && hour < 22) return { part: 'avond', previous: 'dagdienst' }
   return { part: 'nacht', previous: 'avonddienst' }
 }
@@ -358,6 +382,22 @@ export function ambientChat(
       roster.servicedesk[1],
       'Ter info: medewerker uit Rotterdam belde over een mail "die er raar uitzag". Doorgestuurd naar het SOC-postvak.',
     )
+  } else if (part === 'middag') {
+    add(h(-1.2), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
+    add(h(-0.4), 'soc', roster.l2, 'Goedemiddag. Ik zit tot 17:00 op L2; roep maar.')
+    add(
+      h(1.4),
+      'servicedesk',
+      roster.servicedesk[0],
+      'Middag: ongeveer 25 tickets open, vooral vragen over mail en Teams.',
+    )
+    const snmp = h(2.7)
+    add(
+      snmp,
+      'noc',
+      roster.noc[0],
+      `Even ter info: SNMP-poller herstart om ${hhmm(snmp + 3 * MINUTE)}, verwacht geen impact.`,
+    )
   } else if (part === 'avond') {
     add(h(-0.4), 'soc', roster.l2, 'Ik zit nog tot 23:00 op L2. Daarna piket via #cert-oncall.')
     add(h(-1.5), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
@@ -392,6 +432,19 @@ export function ambientChat(
   return out.filter((m) => m.at < shiftEnd).sort((a, b) => a.at - b.at)
 }
 
+const IT_WHAT: Record<string, string> = {
+  revoke: 'Sessies intrekken en wachtwoord resetten',
+  'inbox-rule': 'Postvakregel verwijderen',
+  purge: 'Mail uit de postvakken halen',
+  'block-sender': 'Blokkade van de afzender',
+}
+const IT_LABEL: Record<string, string> = {
+  revoke: 'sessies intrekken',
+  'inbox-rule': 'postvakregel verwijderen',
+  purge: 'mail verwijderen',
+  'block-sender': 'afzender blokkeren',
+}
+
 export function describeAction(a: StructuredAction): string {
   const inc = a.incident ? ` (incident ${a.incident})` : ''
   switch (a.kind) {
@@ -403,6 +456,8 @@ export function describeAction(a: StructuredAction): string {
       return `Status${inc}: ${a.text}`
     case 'fraud-request':
       return `Verzoek fraudedesk, ${a.subtype === 'sim' ? 'SIM-historie' : a.subtype === 'block' ? 'blokkade' : 'CRM-detail'} voor ${a.target}${inc}${a.text ? `: ${a.text}` : ''}`
+    case 'it-request':
+      return `Verzoek IT-beheer, ${IT_LABEL[a.subtype] ?? a.subtype} ${a.target}${inc}${a.text ? `: ${a.text}` : ''}`
     case 'noc-request':
       return `Verzoek NOC, ${a.subtype === 'block-ip' ? 'IP blokkeren' : a.subtype === 'isolate' ? 'host isoleren' : 'change opvragen'} ${a.target}${inc}${a.text ? `: ${a.text}` : ''}`
   }

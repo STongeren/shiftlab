@@ -37,10 +37,18 @@ import {
   type WindowId,
 } from './model'
 import type { Session } from './session'
-import type { Inject, ResolvedInject } from '../shifts'
+import { matchesExpected, type Inject, type ResolvedInject } from '../shifts'
 import { certQuestions, deriveState, type InvestigationState } from '../engine/state'
 import { startSync } from './trainer/sync'
 import { sfx } from './sfx'
+
+/** Who answers from a shared mailbox: the address book has no person for these. */
+const FUNCTION_BOX: Record<string, string> = {
+  cert: 'CERT',
+  privacy: 'Privacy officer',
+  servicedesk: 'Servicedesk',
+  crediteuren: 'Crediteuren',
+}
 
 export interface TimePreset {
   id: string
@@ -427,6 +435,10 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         let alerts = 0
         for (const { inject: r } of dueInj) {
           const inj = r.inject
+          if (inj.unlessDone) {
+            const e = run.shift.expected.find((x) => x.id === inj.unlessDone)
+            if (e && st.journal.some((a) => matchesExpected(a, e))) continue
+          }
           if (inj.kind === 'mail') newMails.push(run.mail(inj, r.at, s.roster, s.player))
           else if (inj.kind === 'chat') newMsgs.push(run.chat(inj, r.at, s.roster))
           else if (inj.kind === 'phone') newMsgs.push(run.phone(inj, r.at, s.roster))
@@ -840,14 +852,30 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       const internal = to.filter((a) => a.endsWith('@noordkabel.example') && a !== s.player.email)
       if (internal.length) {
         const original = inReplyTo ? get().mails.find((m) => m.id === inReplyTo) : null
-        const who = s.roster.all.find((c) => internal.includes(c.upn))
+        // a shift may answer a mail to someone it cares about: crediteuren before the payment run
+        let scripted: ReturnType<NonNullable<Session['run']>['replyFor']> = null
+        let address = internal[0]
+        for (const a of internal) {
+          scripted = s.run?.replyFor('mail', 'send', a) ?? null
+          if (scripted) {
+            address = a
+            break
+          }
+        }
+        const who = s.roster.all.find((c) => c.upn === address)
+        const name =
+          scripted?.fromName ??
+          who?.name ??
+          FUNCTION_BOX[address.split('@')[0]] ??
+          original?.fromName ??
+          address.split('@')[0]
         const reply: Mail = {
           ...composeSent(
-            { name: who?.name ?? original?.fromName ?? 'Servicedesk', email: internal[0] },
+            { name, email: address },
             [s.player.email],
             `RE: ${subject.replace(/^RE: /i, '')}`,
-            `Dank, ontvangen. Ik kom erop terug als er meer is.\n\n${who?.name ?? original?.fromName ?? ''}`,
-            now() + MAIL_REPLY_DELAY,
+            `${scripted?.text ?? 'Dank, ontvangen. Ik kom erop terug als er meer is.'}\n\n${name}`,
+            now() + (scripted ? scripted.delayMin * MINUTE : MAIL_REPLY_DELAY),
             mail.id,
           ),
           folder: 'inbox',
@@ -891,16 +919,29 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         },
       )
       const reply =
-        action && (action.kind === 'fraud-request' || action.kind === 'noc-request') && s.run
+        action &&
+        (action.kind === 'fraud-request' ||
+          action.kind === 'noc-request' ||
+          action.kind === 'it-request') &&
+        s.run
           ? s.run.replyFor(
-              action.kind === 'fraud-request' ? 'fraud' : 'noc',
+              action.kind === 'fraud-request'
+                ? 'fraud'
+                : action.kind === 'it-request'
+                  ? 'it'
+                  : 'noc',
               action.subtype,
               action.target,
             )
           : null
       schedule(msg, !!reply)
       if (action && reply) {
-        const from = action.kind === 'fraud-request' ? s.roster.fraud[0] : s.roster.noc[0]
+        const from =
+          action.kind === 'fraud-request'
+            ? s.roster.fraud[0]
+            : action.kind === 'it-request'
+              ? (s.roster.servicedesk[0] ?? s.roster.noc[0])
+              : s.roster.noc[0]
         const due = now() + reply.delayMin * MINUTE
         set((st) => ({
           pendingChat: [
@@ -1335,5 +1376,14 @@ function withIncidentTitle(
   const n = Number(detail.incident ?? nested?.incident)
   if (!Number.isFinite(n) || n <= 0 || detail.incidentTitle) return detail
   const inc = currentIncidents(dataset, t).find((i) => i.number === n)
-  return inc ? { ...detail, incidentTitle: inc.title } : detail
+  // the entities tell two incidents of one rule apart: whose inbox rule, which host
+  return inc
+    ? {
+        ...detail,
+        incidentTitle: inc.title,
+        incidentEntities: incidentEntities(dataset, inc, t)
+          .map((e) => e.value)
+          .join(' '),
+      }
+    : detail
 }

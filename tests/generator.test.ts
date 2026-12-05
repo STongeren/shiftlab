@@ -7,6 +7,8 @@ import {
   type MailDomainPolicy,
 } from '../src/engine/generator'
 import { localParts } from '../src/engine/generator/time'
+import { runQuery } from '../src/engine/kql'
+import { KQL_CHEATSHEET } from '../src/workplace/kqlCheatsheet'
 import { LOGON_TYPE_NAME } from '../src/engine/generator/sources/windows'
 
 // Tuesday 2026-12-08 07:00 Amsterdam.
@@ -417,6 +419,39 @@ describe('rules, decoys and truth', () => {
       expect(r.query).toContain('TimeGenerated > ago(')
       expect(r.tactics.length).toBeGreaterThan(0)
       expect(r.techniques[0]).toMatch(/^T\d{4}/)
+    }
+  })
+
+  it('runs every query of the KQL cheat sheet', () => {
+    const ds = build('cheatsheet')
+    const now = SHIFT + 2 * 3600_000
+    ds.ensure(now)
+    const upn = ds.world.employees[0].upn
+    // watchlists come with a session, not with a bare dataset
+    for (const q of KQL_CHEATSHEET.filter((x) => x.table !== 'Watchlist')) {
+      const text = q.query
+        .replace(/<upn>/g, upn)
+        .replace(/<afzender>/g, 'info@kabelgroothandel.example')
+      const result = runQuery(text, {
+        dataset: ds,
+        now,
+        timeRange: { from: now - 24 * 3600_000, to: now },
+      })
+      expect(result.columns.length, q.title).toBeGreaterThan(0)
+    }
+  })
+
+  it('runs the KQL of every rule in the engine, the way "Open query in Logs" does', () => {
+    const ds = build('rules')
+    const now = SHIFT + 2 * 3600_000
+    ds.ensure(now)
+    for (const r of ds.rules) {
+      const result = runQuery(r.query, {
+        dataset: ds,
+        now,
+        timeRange: { from: now - 4 * 3600_000, to: now },
+      })
+      expect(result.columns.length, r.id).toBeGreaterThan(0)
     }
   })
 })

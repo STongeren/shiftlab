@@ -65,7 +65,7 @@ export function buildHeaders(h: HeaderInput): string {
   const dkim = h.dkim ?? 'pass'
   const dmarc = h.dmarc ?? 'pass'
   lines.push(
-    `Authentication-Results: mailgw-ext1.noordkabel.example; spf=${spf} (sender IP is ${h.senderIp}) smtp.mailfrom=${h.returnPath ?? h.from}; dkim=${dkim} (signature verified) header.d=${domain}; dmarc=${dmarc} action=none header.from=${domain}; compauth=${dmarc === 'pass' || h.internal ? 'pass' : 'fail'} reason=${h.internal ? '109' : dmarc === 'pass' ? '100' : '001'}`,
+    `Authentication-Results: mailgw-ext1.noordkabel.example; spf=${spf} (sender IP is ${h.senderIp}) smtp.mailfrom=${h.returnPath ?? h.from}; dkim=${dkim} (signature verified) header.d=${domain}; dmarc=${dmarc} action=none header.from=${domain}; compauth=${dmarc === 'pass' || dmarc === 'bestguesspass' || h.internal ? 'pass' : 'fail'} reason=${h.internal || dmarc === 'bestguesspass' ? '109' : dmarc === 'pass' ? '100' : '001'}`,
     `Return-Path: <${h.returnPath ?? h.from}>`,
     `From: ${h.from}`,
     `To: ${h.to.join(', ')}`,
@@ -76,7 +76,7 @@ export function buildHeaders(h: HeaderInput): string {
   lines.push(
     `MIME-Version: 1.0`,
     `Content-Type: ${h.contentType ?? 'text/plain; charset="utf-8"'}`,
-    `X-MS-Exchange-Organization-SCL: ${h.internal ? '-1' : dmarc === 'pass' ? '1' : '5'}`,
+    `X-MS-Exchange-Organization-SCL: ${h.internal ? '-1' : dmarc === 'pass' || dmarc === 'bestguesspass' ? '1' : '5'}`,
     `X-MS-Exchange-Organization-AuthAs: ${h.internal ? 'Internal' : 'Anonymous'}`,
     `X-Originating-IP: [${h.senderIp}]`,
   )
@@ -153,6 +153,7 @@ export function seedMailbox(
   const { previous } = shiftPart(shiftStart)
   const mood = {
     nachtdienst: 'Rustige nacht.',
+    ochtenddienst: 'Rustige ochtend.',
     dagdienst: 'Rustige dag.',
     avonddienst: 'Rustige avond.',
   }[previous]

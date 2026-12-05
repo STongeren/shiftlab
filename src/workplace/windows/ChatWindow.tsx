@@ -39,6 +39,18 @@ const ACTIONS: {
     ],
     targetLabel: 'IP, host of changenummer',
   },
+  {
+    kind: 'it-request',
+    label: 'Verzoek IT-beheer',
+    channels: ['servicedesk'],
+    subtypes: [
+      ['revoke', 'Sessies intrekken en wachtwoord resetten'],
+      ['inbox-rule', 'Postvakregel verwijderen'],
+      ['purge', 'Mail uit alle postvakken halen'],
+      ['block-sender', 'Afzender of domein blokkeren'],
+    ],
+    targetLabel: 'Account, afzender of domein',
+  },
 ]
 
 export function ChatWindow() {
@@ -205,7 +217,7 @@ export function ChatWindow() {
                     onChange={(e) =>
                       setIncident(e.target.value === '' ? '' : Number(e.target.value))
                     }
-                    style={{ maxWidth: 260 }}
+                    style={{ flex: '0 1 240px', minWidth: 0 }}
                   >
                     <option value="">Zonder incident</option>
                     {open.map((i) => (
@@ -219,6 +231,7 @@ export function ChatWindow() {
                       className="select"
                       value={subtype}
                       onChange={(e) => setSubtype(e.target.value)}
+                      style={{ flex: '0 1 auto', minWidth: 0 }}
                     >
                       {current.subtypes.map(([v, l]) => (
                         <option key={v} value={v}>
@@ -230,7 +243,7 @@ export function ChatWindow() {
                   {current?.targetLabel && (
                     <input
                       className="input"
-                      style={{ width: 200 }}
+                      style={{ flex: '1 1 180px', minWidth: 120 }}
                       placeholder={current.targetLabel}
                       value={target}
                       onChange={(e) => setTarget(e.target.value)}

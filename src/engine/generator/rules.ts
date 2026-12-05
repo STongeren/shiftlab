@@ -37,6 +37,8 @@ export interface Rule {
   techniques: string[]
   description: string
   query: string
+  /** How far back the query looks, as Sentinel shows it; default one hour. */
+  queryPeriod?: string
   evaluate(view: RuleView): RuleAlert[]
 }
 
@@ -603,6 +605,62 @@ SecurityEvent
         startTime: r.TimeGenerated as number,
         endTime: r.TimeGenerated as number,
       }))
+    },
+  },
+  {
+    id: 'NK-013',
+    ruleGuid: '7a1f0b7e-0013-4c1e-9d2a-000000000013',
+    name: 'Inbox rule hides or moves finance mail',
+    queryPeriod: '02:00:00',
+    severity: 'Medium',
+    tactics: ['DefenseEvasion', 'Collection'],
+    techniques: ['T1564.008', 'T1114.003'],
+    description:
+      'A new inbox rule moves mail to a folder nobody opens, deletes it, forwards it, or acts on payment words. Attackers in a mailbox do this to hide replies. People also make rules like this themselves; check who, from where and which folder.',
+    // Imperfect on purpose: rules made in Outlook on the desktop log as UpdateInboxRules with
+    // OperationProperties, not Parameters, and this rule does not see them.
+    query: `OfficeActivity
+| where TimeGenerated > ago(2h)
+| where Operation in ("New-InboxRule", "Set-InboxRule")
+| where Parameters has_any ("RSS Subscriptions", "RSS-abonnementen", "Conversation History", "ForwardTo", "RedirectTo")
+    or Parameters contains 'DeleteMessage","Value":"True'
+    or Parameters matches regex "(?i)factuur|betaling|iban|rekening|invoice|payment"
+| project TimeGenerated, UserId, ClientIP, Operation, Parameters`,
+    evaluate(v) {
+      // The audit log arrives late; the rule looks back two hours and fires once the row is in.
+      const rows = v.rows('OfficeActivity', v.hourStart - 2 * 3600_000, v.hourEnd).filter((r) => {
+        const ing = r._IngestionTime as number
+        if (ing < v.hourStart || ing >= v.hourEnd) return false
+        if (r.Operation !== 'New-InboxRule' && r.Operation !== 'Set-InboxRule') return false
+        let params: { Name: string; Value: string }[] = []
+        try {
+          params = JSON.parse(String(r.Parameters || '[]'))
+        } catch {
+          return false
+        }
+        const p = Object.fromEntries(params.map((x) => [x.Name, String(x.Value)]))
+        const words = `${p.SubjectOrBodyContainsWords ?? ''} ${p.SubjectContainsWords ?? ''}`
+        return (
+          /^(rss subscriptions|rss-abonnementen|conversation history|archive)$/i.test(
+            p.MoveToFolder ?? '',
+          ) ||
+          p.DeleteMessage === 'True' ||
+          !!p.ForwardTo ||
+          !!p.RedirectTo ||
+          /factuur|betaling|iban|rekening|invoice|payment/i.test(words)
+        )
+      })
+      return rows.map((r) => {
+        const upn = r.UserId as string
+        const clientIp = String(r.ClientIP).replace(/:\d+$/, '')
+        return {
+          table: 'OfficeActivity',
+          compromisedEntity: upn,
+          entities: [account(upn), ip(clientIp), mailbox(upn)],
+          startTime: r.TimeGenerated as number,
+          endTime: r.TimeGenerated as number,
+        }
+      })
     },
   },
 ]

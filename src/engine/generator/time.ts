@@ -84,6 +84,9 @@ export const DEFAULT_TIMING: Record<string, SourceTiming> = {
   EmailEvents: { skewMs: 0, delayMeanMs: 4 * MINUTE, delaySdMs: 90_000 },
   EmailUrlInfo: { skewMs: 0, delayMeanMs: 4 * MINUTE, delaySdMs: 90_000 },
   UrlClickEvents: { skewMs: 0, delayMeanMs: 5 * MINUTE, delaySdMs: 90_000 },
+  EmailPostDeliveryEvents: { skewMs: 0, delayMeanMs: 5 * MINUTE, delaySdMs: 90_000 },
+  // The unified audit log is slow: half an hour is normal, more happens.
+  OfficeActivity: { skewMs: 0, delayMeanMs: 35 * MINUTE, delaySdMs: 12 * MINUTE },
   DnsEvents: { skewMs: -8_000, delayMeanMs: 2 * MINUTE, delaySdMs: 30_000 },
   CommonSecurityLog: { skewMs: 133_000, delayMeanMs: 90_000, delaySdMs: 30_000 },
   Syslog: { skewMs: 2_000, delayMeanMs: 60_000, delaySdMs: 20_000 },

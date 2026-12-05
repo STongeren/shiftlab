@@ -36,9 +36,15 @@ ResultType in v1: "0" succes, "50126" fout wachtwoord, "50053" vergrendeld, "500
 
 ### EmailEvents
 
-Mailgateway (Defender for Office 365). Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, SenderMailFromAddress, SenderFromAddress, SenderDisplayName, SenderMailFromDomain, SenderFromDomain, SenderIPv4, RecipientEmailAddress, RecipientObjectId, Subject, EmailDirection, DeliveryAction, DeliveryLocation, ThreatTypes, ThreatNames, DetectionMethods, ConfidenceLevel, EmailAction, EmailActionPolicy, Connectors, AuthenticationDetails (dynamic: SPF, DKIM, DMARC, CompAuth), AttachmentCount, UrlCount, OrgLevelAction, OrgLevelPolicy, UserLevelAction, UserLevelPolicy, ReportId.
+Mailgateway (Defender for Office 365). Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, SenderMailFromAddress, SenderFromAddress, SenderDisplayName, SenderMailFromDomain, SenderFromDomain, SenderIPv4, RecipientEmailAddress, RecipientObjectId, Subject, EmailDirection, DeliveryAction, DeliveryLocation, ThreatTypes, ThreatNames, DetectionMethods, ConfidenceLevel, EmailAction, EmailActionPolicy, Connectors, AuthenticationDetails (dynamic: SPF, DKIM, DMARC, CompAuth), AttachmentCount, UrlCount, OrgLevelAction, OrgLevelPolicy, UserLevelAction, UserLevelPolicy, ReportId, LatestDeliveryAction, LatestDeliveryLocation.
+
+LatestDeliveryAction en LatestDeliveryLocation geven waar de mail nu is. Na een ZAP staat DeliveryAction nog op Delivered, en staat de laatste locatie op Quarantine of Junk.
 
 SPF wordt beoordeeld op SenderMailFromDomain (envelope), DMARC op alignment van SenderFromDomain (header) met SPF of DKIM. DeliveryAction: Delivered, Junked, Blocked, Replaced.
+
+### EmailPostDeliveryEvents
+
+Wat er na bezorging met een mail gebeurde. Kolommen: TimeGenerated, Timestamp, NetworkMessageId, InternetMessageId, Action, ActionType (Phish ZAP, Spam ZAP, Malware ZAP, Manual Remediation), ActionTrigger, ActionResult, RecipientEmailAddress, DeliveryLocation, ThreatTypes, DetectionMethods, ReportId. Komt binnen ongeveer vijf minuten.
 
 ### EmailUrlInfo
 
@@ -85,6 +91,19 @@ Alerts uit analytics-regels en uit producten (Identity Protection, EDR, mail). K
 De wachtrij. Kolommen: TimeGenerated, IncidentName, IncidentNumber (int), Title, Description, Severity, Status, Classification, ClassificationReason, ClassificationComment, Owner (dynamic), Labels (dynamic), FirstActivityTime, LastActivityTime, CreatedTime, LastModifiedTime, ClosedTime, AlertIds (dynamic), BookmarkIds (dynamic), Comments (dynamic), RelatedAnalyticRuleIds (dynamic), AdditionalData (dynamic: alertsCount, bookmarksCount, commentsCount, alertProductNames, tactics, techniques), ProviderName, ProviderIncidentId, ModifiedBy, Tasks (dynamic).
 
 Classification: Undetermined, TruePositive, BenignPositive, FalsePositive. ClassificationReason: SuspiciousActivity, SuspiciousButExpected, IncorrectAlertLogic, InaccurateData.
+
+### OfficeActivity
+
+Microsoft 365 unified audit log via de Office 365-connector. Kolommen: TimeGenerated, RecordType, Operation, OfficeWorkload, ResultStatus, UserId, UserKey, UserType, ClientIP, OfficeObjectId, Parameters, OperationProperties, ClientInfoString, ExternalAccess, OrganizationId, OriginatingServer, Site_Url, SourceFileName, SourceRelativeUrl, ItemType, SessionId, OfficeId.
+
+- **SharePoint** (SharePointFileOperation): FileAccessed, FileModified, FileUploaded, FileDownloaded. ClientIP zonder poort.
+- **Exchange via OWA:**
+  - New-InboxRule en Set-InboxRule (ExchangeAdmin), met Parameters als JSON-lijst `[{Name, Value}]`. ClientIP met poort.
+  - MailItemsAccessed (ExchangeItemAggregated), met MailAccessType Bind of Sync.
+- **Exchange via Outlook op het bureaublad:** UpdateInboxRules (ExchangeItem), met RuleName, RuleCondition, RuleActions en RuleOperation in OperationProperties.
+- **Altijd Exchange:** Send en SoftDelete.
+
+De log is traag: gemiddeld 35 minuten tussen de handeling en TimeGenerated in de werkruimte.
 
 ## Custom tabellen (placeholder)
 

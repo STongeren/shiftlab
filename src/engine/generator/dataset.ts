@@ -10,6 +10,7 @@ import { ALL_SCHEMAS, SCHEMA_BY_NAME } from './schemas'
 import { crmSource } from './sources/crm'
 import { mailSource } from './sources/mail'
 import { networkSource } from './sources/network'
+import { officeSource } from './sources/office'
 import { signinSource } from './sources/signin'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
@@ -22,6 +23,7 @@ export const DEFAULT_SOURCES: Source[] = [
   mailSource,
   networkSource,
   crmSource,
+  officeSource,
 ]
 
 export interface DatasetOptions {
@@ -590,7 +592,7 @@ export class Dataset {
             }
           : {
               Query: rule.query,
-              'Query Period': '01:00:00',
+              'Query Period': rule.queryPeriod ?? '01:00:00',
               'Trigger Operator': 'GreaterThan',
               'Trigger Threshold': '0',
               'Search Query Results Overall Count': String(a.count ?? 1),

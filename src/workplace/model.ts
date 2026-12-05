@@ -93,10 +93,15 @@ export const CHANNELS: { id: ChannelId; name: string; topic: string }[] = [
   { id: 'noc', name: 'noc', topic: 'Netwerkoperatie, 24/7.' },
   { id: 'noc-change', name: 'noc-change', topic: 'Geplande wijzigingen en changes.' },
   { id: 'fraudedesk', name: 'fraudedesk', topic: 'Fraude, SIM-wissels, klantverzoeken.' },
-  { id: 'servicedesk', name: 'servicedesk', topic: 'Meldingen van medewerkers.' },
+  {
+    id: 'servicedesk',
+    name: 'servicedesk',
+    topic: 'Meldingen van medewerkers, verzoeken aan IT-beheer.',
+  },
 ]
 
-export type ActionKind = 'escalate' | 'help' | 'status' | 'fraud-request' | 'noc-request'
+export type ActionKind =
+  'escalate' | 'help' | 'status' | 'fraud-request' | 'noc-request' | 'it-request'
 
 export interface StructuredAction {
   kind: ActionKind

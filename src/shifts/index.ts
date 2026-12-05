@@ -4,8 +4,9 @@
 import type { Shift } from './format'
 import { rustigeNacht } from './rustige-nacht'
 import { dienstB } from './dienst-b'
+import { vrijdagmiddag } from './vrijdagmiddag'
 
-export const SHIFTS: Shift[] = [rustigeNacht, dienstB]
+export const SHIFTS: Shift[] = [rustigeNacht, dienstB, vrijdagmiddag]
 
 export function shiftById(id: string): Shift | undefined {
   return SHIFTS.find((s) => s.meta.id === id)

@@ -196,6 +196,10 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
       action === 'Junked' ? 'Anti-spam policy' : action === 'Blocked' ? 'Anti-phishing policy' : '',
     UserLevelAction: '',
     UserLevelPolicy: '',
+    // Sentinel keeps the row as it was streamed: what happens later is in EmailPostDeliveryEvents.
+    LatestDeliveryLocation:
+      threat?.location ?? (action === 'Junked' ? 'Junk folder' : 'Inbox/folder'),
+    LatestDeliveryAction: action,
     ReportId: r.uuid(),
   }
   ctx.emit('EmailEvents', t, row)
@@ -216,6 +220,46 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
     })
   }
   return row
+}
+
+/** Zero-hour auto purge or an admin's remediation of a delivered mail. */
+export function emitPostDelivery(
+  ctx: HourCtx,
+  t: number,
+  mailRow: Row,
+  kind: 'Phish ZAP' | 'Spam ZAP' | 'Malware ZAP' | 'Manual Remediation',
+  rng = ctx.rng,
+): Row {
+  const quarantine = kind === 'Phish ZAP' || kind === 'Malware ZAP'
+  return ctx.emit('EmailPostDeliveryEvents', t, {
+    Timestamp: t,
+    NetworkMessageId: mailRow.NetworkMessageId,
+    InternetMessageId: mailRow.InternetMessageId,
+    Action:
+      kind === 'Manual Remediation'
+        ? 'Soft delete'
+        : quarantine
+          ? 'Moved to quarantine'
+          : 'Moved to junk folder',
+    ActionType: kind,
+    ActionTrigger: kind === 'Manual Remediation' ? 'AdminAction' : 'SpecialAction',
+    ActionResult: 'Success',
+    RecipientEmailAddress: mailRow.RecipientEmailAddress,
+    DeliveryLocation:
+      kind === 'Manual Remediation' ? 'Deleted items' : quarantine ? 'Quarantine' : 'Junk folder',
+    ThreatTypes: kind === 'Spam ZAP' ? 'Spam' : kind === 'Malware ZAP' ? 'Malware' : 'Phish',
+    DetectionMethods:
+      kind === 'Manual Remediation'
+        ? ''
+        : JSON.stringify(
+            kind === 'Spam ZAP'
+              ? { Spam: ['General filter'] }
+              : kind === 'Malware ZAP'
+                ? { Malware: ['File detonation'] }
+                : { Phish: ['URL detonation reputation'] },
+          ),
+    ReportId: rng.uuid(),
+  })
 }
 
 export function emitClick(
@@ -287,7 +331,7 @@ export const mailSource: Source = {
       const nmid = r.uuid()
       const url = `https://${dom}/${r.pick(['login', 'signin', 'document', 'verify'])}?id=${r.hex(12)}`
       const t = ctx.hourStart + r.int(0, 3599_000)
-      emitMail(ctx, t, {
+      const missed = emitMail(ctx, t, {
         direction: 'Inbound',
         to,
         networkMessageId: nmid,
@@ -314,6 +358,10 @@ export const mailSource: Source = {
           location: 'Inbox/folder',
         },
       })
+      // Defender usually catches up within the hour and pulls it back (ZAP).
+      // A forked stream, so the rows after this one stay what they were.
+      const z = r.fork('zap')
+      if (z.chance(0.75)) emitPostDelivery(ctx, t + z.int(8, 70) * 60_000, missed, 'Phish ZAP', z)
       if (r.chance(0.3))
         emitClick(
           ctx,
@@ -332,7 +380,7 @@ export const mailSource: Source = {
       const phish = r.chance(0.3)
       const dom = r.pick([
         'secure-mailbox-update.example',
-        'docusign-review.example',
+        'tekendocs-review.example',
         'parcel-track-nl.example',
         'invoice-portal-eu.example',
         'mail-quota-admin.example',
@@ -344,7 +392,13 @@ export const mailSource: Source = {
         from: {
           address: `${r.pick(['support', 'noreply', 'admin', 'billing', 'security'])}@${dom}`,
           display: phish
-            ? r.pick(['Microsoft 365', 'IT Servicedesk', 'DocuSign', 'PostNL', 'Noordkabel HR'])
+            ? r.pick([
+                'Microsoft 365',
+                'IT Servicedesk',
+                'TekenPortaal',
+                'PakketDienst',
+                'Noordkabel HR',
+              ])
             : r.pick(['Deals', 'Promo', 'Winactie']),
           ip: ctx.world.ip.foreignIp(r),
           dkimDomain: r.chance(0.4) ? dom : null,
@@ -396,6 +450,14 @@ export const mailSource: Source = {
               location: 'Junk folder',
             },
       })
+    }
+    // Bulk that was delivered and then reclassified as spam: moved to junk later.
+    // Last in the hour, so it draws after everything else.
+    if (r.chance(0.25 * ctx.density)) {
+      const t = ctx.hourStart + r.int(0, 3599_000)
+      const row = emitMail(ctx, t, { direction: 'Inbound', bulk: true })
+      if (row.DeliveryAction === 'Delivered')
+        emitPostDelivery(ctx, t + r.int(20, 240) * 60_000, row, 'Spam ZAP')
     }
   },
 }

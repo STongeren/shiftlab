@@ -180,6 +180,35 @@ SecurityEvent
 | sort by TimeGenerated desc`,
   },
   {
+    title: 'Wat er na bezorging met een mail gebeurde (ZAP)',
+    table: 'EmailPostDeliveryEvents',
+    query: `EmailPostDeliveryEvents
+| where TimeGenerated > ago(24h)
+| join kind=inner (EmailEvents | project NetworkMessageId, RecipientEmailAddress, SenderFromAddress, Subject, DeliveryAction) on NetworkMessageId
+| project TimeGenerated, RecipientEmailAddress, SenderFromAddress, Subject, DeliveryAction, ActionType, Action, DeliveryLocation
+| sort by TimeGenerated desc`,
+  },
+  {
+    title: 'Nieuwe postvakregels en wie ze maakte (OfficeActivity)',
+    table: 'OfficeActivity',
+    query: `OfficeActivity
+| where TimeGenerated > ago(24h)
+| where Operation in ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+| extend IP = tostring(split(ClientIP, ":")[0])
+| project TimeGenerated, UserId, Operation, IP, Parameters, OperationProperties, ClientInfoString
+| sort by TimeGenerated desc`,
+  },
+  {
+    title: 'Wat een sessie in een postvak deed (OfficeActivity)',
+    table: 'OfficeActivity',
+    query: `OfficeActivity
+| where TimeGenerated > ago(24h)
+| where OfficeWorkload == "Exchange" and UserId == "<upn>"
+| extend IP = tostring(split(ClientIP, ":")[0])
+| summarize Rows = count(), Operations = make_set(Operation), First = min(TimeGenerated), Last = max(TimeGenerated) by IP, SessionId, ClientInfoString
+| sort by First asc`,
+  },
+  {
     title: 'Sysmon netwerkverbindingen van een host (Event)',
     table: 'Event',
     query: `Event

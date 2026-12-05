@@ -46,9 +46,10 @@ Phishing email delivered to inbox (NK-008), Inbound mail spoofing own domain (NK
 2. Bereik: EmailEvents op SenderFromAddress, Subject en NetworkMessageId. Hoeveel ontvangers, welke DeliveryAction.
 3. Klikken: UrlClickEvents op de URL. Wie klikte, vanaf welk IP, ClickAllowed of geblokkeerd.
 4. Inlog na klik: SigninLogs van de klikkers in de twee uur erna. Nieuw IP, ander land, MFA-push geweigerd.
-5. Bij geslaagde inlog vanaf vreemd IP: wachtwoord-reset en sessies intrekken via de servicedesk, escaleer naar L2.
-6. Blokkeer afzenderdomein en URL via een verzoek aan NOC (proxy) en meld de mail bij de servicedesk voor een zap van de overige exemplaren.
-7. Ticket: aantal ontvangers, aantal klikkers, aantal geslaagde inlogs, IOC's.
+5. Bij geslaagde inlog vanaf vreemd IP: sessies intrekken en wachtwoord resetten via Verzoek IT-beheer in #servicedesk, escaleer naar L2.
+6. Nagekomen verwijdering: EmailPostDeliveryEvents op de NetworkMessageId. Phish ZAP betekent dat Defender de mail later terugtrok; EmailEvents blijft Delivered zeggen.
+7. Blokkeer het afzenderdomein en haal de overige exemplaren weg via Verzoek IT-beheer (afzender blokkeren, mail uit alle postvakken halen).
+8. Ticket: aantal ontvangers, aantal klikkers, aantal geslaagde inlogs, IOC's.
 
 # Query
 \`\`\`
@@ -127,6 +128,25 @@ De fraudedesk is eigenaar van insiderzaken. Het SOC levert de technische feiten 
 # Let op
 Een winkel die op zaterdag open is, geeft weekendwissels die legitiem zijn. Kijk naar de openingstijden van de winkel (Contactlijst, winkels) voordat je "buiten openingstijd" gelooft.`,
   ),
+  playbook(
+    'pb-mailbox',
+    'Postvakregel, overgenomen postvak en betalingsfraude',
+    `# Alerts
+Inbox rule hides or moves finance mail (NK-013), meldingen van crediteuren of een leverancier over een gewijzigd rekeningnummer, gebruikers die een mail missen.
+
+# Stappen
+1. De regel zelf: OfficeActivity met Operation New-InboxRule of Set-InboxRule. Lees Parameters: naam, voorwaarden (woorden, afzender), MoveToFolder, MarkAsRead, DeleteMessage, ForwardTo.
+2. Wie en vanaf waar: ClientIP (met poort bij Exchange) en ClientInfoString. Kantoor of thuislijn van de medewerker, of een hostingadres.
+3. Rijen van dezelfde SessionId: MailItemsAccessed, Send, SoftDelete. Wat werd er gelezen, verstuurd en weggehaald.
+4. De aanmelding: SigninLogs van het account. Een succes zonder toestel vanaf een vreemd adres, met MFA geslaagd, wijst op een proxy die de MFA doorgeeft (adversary in the middle). Een token dat daarna wordt hergebruikt, geeft geen nieuwe interactieve aanmelding.
+5. De ingang: een phishingmail kort ervoor, EmailEvents en EmailPostDeliveryEvents.
+6. Betalingsfraude: verstuurde mail van het account naar crediteuren of leveranciers (EmailEvents, Intra-org en Outbound). Waarschuw crediteuren direct, per mail of telefoon; een geblokkeerd account haalt geen betaling terug.
+7. Via Verzoek IT-beheer: sessies intrekken en wachtwoord resetten, postvakregel verwijderen. Escaleer naar CERT.
+
+# Let op
+Mensen maken zelf ook regels op woorden als factuur. Een eigen regel komt van kantoor of thuis, heeft een naam die zegt wat hij doet, gaat naar een zichtbare map en markeert niets als gelezen. Regels uit Outlook op het bureaublad staan als UpdateInboxRules in de log, met OperationProperties in plaats van Parameters.
+De unified audit log komt laat binnen: een half uur is normaal, langer komt voor. Kijk naar ingestion_time().`,
+  ),
   {
     id: 'escalatie',
     group: 'Werkwijze',
@@ -138,6 +158,8 @@ Een winkel die op zaterdag open is, geeft weekendwissels die legitiem zijn. Kijk
 | Server, DC of jump host geraakt | L2 en CERT-piket | #cert-oncall, Escaleren | direct |
 | Insider of fraude met klantgegevens | Fraudedesk (eigenaar), L2 geïnformeerd | #fraudedesk, Verzoek | 30 min |
 | Netwerkblokkade, isolatie, change opvragen | NOC | #noc, Verzoek NOC | na akkoord L2 |
+| Account, postvak of mailfilter (sessies, regels, afzenders) | IT-beheer via de servicedesk | #servicedesk, Verzoek IT-beheer | direct |
+| Mogelijke betalingsfraude | Crediteuren direct waarschuwen, CERT-piket | mail aan crediteuren plus #cert-oncall | voor de eerstvolgende betaalrun |
 | Mogelijk significant incident (Cbw) | Shift lead en CERT, melding door de functionaris | #cert-oncall | kennisneming start de klok |
 | Persoonsgegevens gelekt | Privacy officer (privacy@noordkabel.example) | mail plus #soc | zelfde dienst |
 | Pers, klanten of toezichthouder bellen | Shift lead, nooit zelf antwoorden | #soc | direct |
@@ -167,7 +189,8 @@ Een escalatie die achteraf niet nodig was, kost tien minuten. Een late escalatie
 | NOC | 24/7 | #noc, toestel 2000 |
 | Change manager | kantooruren | #noc-change |
 | Fraudedesk | 08:00 tot 22:00 | #fraudedesk, toestel 2600 |
-| Servicedesk | 07:00 tot 18:00 | #servicedesk, toestel 2000 |
+| Servicedesk en IT-beheer | 07:00 tot 18:00, IT-beheer piket daarna | #servicedesk, toestel 2000 |
+| Crediteuren | kantooruren, betaalrun vrijdag 16:00 | crediteuren@noordkabel.example, toestel 2650 |
 | Privacy officer (FG) | kantooruren | privacy@noordkabel.example |
 | Jurist | kantooruren | juridisch@noordkabel.example |
 | Communicatie | kantooruren, piket via shift lead | communicatie@noordkabel.example |

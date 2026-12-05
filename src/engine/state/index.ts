@@ -91,6 +91,8 @@ const TABLE_NAMES = [
   'EmailEvents',
   'EmailUrlInfo',
   'UrlClickEvents',
+  'EmailPostDeliveryEvents',
+  'OfficeActivity',
   'DnsEvents',
   'CommonSecurityLog',
   'Syslog',

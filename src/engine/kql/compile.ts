@@ -3,7 +3,7 @@
 // closure that evaluates the expression on one row.
 import type { Expr, TabularExpr } from './ast'
 import { KqlError, semantic, typeMismatch, unresolvedColumn } from './errors'
-import { FUNCTIONS, type FnContext } from './functions'
+import { FUNCTIONS, re2, type FnContext } from './functions'
 import {
   type Column,
   type KRow,
@@ -130,7 +130,7 @@ function cachedRegex(pattern: string): RegExp {
   let r = regexCache.get(pattern)
   if (!r) {
     try {
-      r = new RegExp(pattern)
+      r = re2(pattern)
     } catch (e) {
       throw new KqlError(
         'semantic',

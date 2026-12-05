@@ -1,0 +1,289 @@
+// Vrijdagmiddag played through the store: the trail is in the data where the
+// shift says it is, a careful analyst scores full marks on every level, and a
+// hasty one gets the consequences.
+import { describe, expect, it, afterEach } from 'vitest'
+import { MINUTE } from '../src/engine/generator'
+import { LEVELS, type LevelId } from '../src/shifts'
+import { Session } from '../src/workplace/session'
+import { useWorkplace } from '../src/workplace/store'
+import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
+import { gradeFromStore } from '../src/workplace/debrief/grade'
+
+const SMALL = { world: { employees: 160, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
+// Friday 11 December 2026, 13:00 Amsterdam = 12:00 UTC
+const START = Date.UTC(2026, 11, 11, 12, 0)
+
+function session(seed: string, level: LevelId): Session {
+  const s = new Session(
+    {
+      seed,
+      shiftStart: START,
+      shiftHours: 4,
+      factor: LEVELS[level].factor,
+      playerName: 'Sam',
+      density: 0.5,
+      shift: 'vrijdagmiddag',
+      level,
+    },
+    SMALL,
+  )
+  while (s.loadStep(20_000) < 1) {
+    /* generate */
+  }
+  return s
+}
+
+const st = () => useWorkplace.getState()
+
+function play(s: Session) {
+  st().start(s)
+  return {
+    at(min: number) {
+      s.clock.set(START + min * MINUTE)
+      st().tick(s.clock.state())
+    },
+    triage() {
+      for (const i of currentIncidents(s.dataset, st().clock.now))
+        if (i.status !== 'Closed' && !i.ownerUpn) st().assignToMe(i.number)
+    },
+    query(text: string) {
+      st().setQuery(text)
+      st().runLogs()
+      const r = st().logs.result
+      expect(r, `query ran: ${text}`).toBeTruthy()
+      return r!.rows
+    },
+    /** The open incident of a rule whose entities name this account. */
+    incidentOf(title: string, sam: string) {
+      return currentIncidents(s.dataset, st().clock.now).find(
+        (i) =>
+          i.title.includes(title) &&
+          incidentEntities(s.dataset, i, st().clock.now).some((e) => e.value.includes(sam)),
+      )
+    },
+    it(subtype: string, target: string, incident: number) {
+      st().setChannel('servicedesk')
+      st().sendChat('', { kind: 'it-request', incident, subtype, target, text: '' })
+    },
+    chat(channel: string) {
+      return st().messages.filter((m) => m.channel === channel && !m.me)
+    },
+  }
+}
+
+afterEach(() => st().end())
+
+function careful(level: LevelId, seed: string) {
+  const s = session(seed, level)
+  const p = play(s)
+  const c = s.run!.cast
+  const recipients = c.recipients.split(',')
+
+  p.at(1)
+  st().setChannel('soc')
+  st().sendChat('Middagdienst zit, ik neem de wachtrij over.', null)
+  st().focusMail(st().mails.find((m) => m.subject.startsWith('Overdracht'))!.id)
+  p.triage()
+  // the report from before the shift sits in the SOC mailbox
+  const report = st().mails.find((m) => m.subject.startsWith('Gemeld als phishing'))
+  expect(report, 'reported phishing mail').toBeTruthy()
+  st().focusMail(report!.id)
+
+  // the campaign: delivered to everyone, then pulled back by ZAP
+  p.at(12)
+  p.triage()
+  const sent = p.query(
+    `EmailEvents | where SenderFromDomain == "${c.lookalike}" | project NetworkMessageId, RecipientEmailAddress, DeliveryAction, LatestDeliveryAction`,
+  )
+  expect(sent.map((r) => r.RecipientEmailAddress).sort()).toEqual(
+    recipients.map((u) => s.dataset.world.employeeByUpn.get(u)!.email).sort(),
+  )
+  expect(
+    sent.every((r) => r.DeliveryAction === 'Delivered' && r.LatestDeliveryAction === 'Delivered'),
+  ).toBe(true)
+  const zap = p.query(
+    `EmailPostDeliveryEvents | where NetworkMessageId in ((EmailEvents | where SenderFromDomain == "${c.lookalike}" | project NetworkMessageId)) | project RecipientEmailAddress, ActionType, Action, DeliveryLocation`,
+  )
+  expect(zap.length).toBe(recipients.length)
+  expect(
+    zap.every((r) => r.ActionType === 'Phish ZAP' && r.DeliveryLocation === 'Quarantine'),
+  ).toBe(true)
+
+  // who clicked: three on 1 and 2a, nothing on 2b where the connector was down
+  const clicks = p.query(
+    `UrlClickEvents | where Url has "${c.lookalike}" | project AccountUpn, IPAddress`,
+  )
+  if (level === '2b') expect(clicks).toEqual([])
+  else
+    expect(clicks.map((r) => r.AccountUpn).sort()).toEqual(
+      [c.victim, c.clicker2, c.clicker3].sort(),
+    )
+
+  // who signed in from somewhere else afterwards: only the victim, through the proxy, without a device
+  const list = recipients.map((u) => `"${u}"`).join(', ')
+  const signins = p.query(
+    `SigninLogs | where UserPrincipalName in (${list}) and ResultType == "0" and IPAddress startswith "203.0.113." | project TimeGenerated, UserPrincipalName, IPAddress, Location, DeviceDetail, MfaDetail`,
+  )
+  expect(signins.map((r) => r.UserPrincipalName)).toEqual([c.victim])
+  expect(signins[0].IPAddress).toBe(c.proxyIp)
+  st().bookmarkRow(signins[0], 'SigninLogs', 'Aanmelding via de proxy, MFA doorgegeven')
+
+  // the rule alert: at the start on 1 and 2a, an hour late on 2b
+  p.at(level === '2b' ? 62 : 14)
+  p.triage()
+  const bec = p.incidentOf('Inbox rule', c.victimSam)
+  expect(bec, 'inbox rule incident').toBeTruthy()
+  const rule = p.query(
+    `OfficeActivity | where UserId == "${c.victim}" and Operation == "New-InboxRule" | project TimeGenerated, ClientIP, Parameters, ClientInfoString`,
+  )
+  expect(rule.length).toBe(1)
+  expect(String(rule[0].ClientIP)).toMatch(new RegExp(`^${c.replayIp.replace(/\./g, '\\.')}:\\d+$`))
+  const params = JSON.parse(String(rule[0].Parameters)) as { Name: string; Value: string }[]
+  expect(params.find((x) => x.Name === 'MoveToFolder')?.Value).toBe('RSS Subscriptions')
+  st().bookmarkRow(rule[0], 'OfficeActivity', 'Regel "." naar RSS Subscriptions')
+
+  p.it('revoke', c.victimSam, bec!.number)
+  p.it('inbox-rule', c.victim, bec!.number)
+  p.it('block-sender', `no-reply@${c.lookalike}`, bec!.number)
+  st().setChannel('cert')
+  st().sendChat('', {
+    kind: 'escalate',
+    incident: bec!.number,
+    subtype: '',
+    target: '',
+    text: `Postvak ${c.victim} overgenomen via een proxy (${c.proxyIp}), regel vanaf ${c.replayIp}. Betaalrun 16:00.`,
+  })
+  p.at(level === '2b' ? 80 : 32)
+  expect(p.chat('servicedesk').some((m) => m.text.includes('ingetrokken'))).toBe(true)
+  expect(p.chat('servicedesk').some((m) => m.text.includes('RSS Subscriptions'))).toBe(true)
+  expect(p.chat('servicedesk').some((m) => m.text.includes('blocklist'))).toBe(true)
+
+  // the fake change goes out from the mailbox at 13:34
+  p.at(level === '2b' ? 82 : 42)
+  p.triage()
+  const fake = p.query(
+    `EmailEvents | where SenderFromAddress == "${s.dataset.world.employeeByUpn.get(c.victim)!.email}" and EmailDirection == "Intra-org" | where Subject has "rekeningnummer"`,
+  )
+  expect(fake.length).toBe(1)
+  st().sendMail(
+    [s.dataset.world.employeeByUpn.get(c.apClerk)!.email],
+    'Niet uitvoeren: rekeningwijziging Fiberwerken',
+    `De mail van ${c.victimName} over een nieuw rekeningnummer van Fiberwerken komt niet van ${c.victimName}. Niet doorvoeren in de betaalrun; bel Fiberwerken op het nummer uit het contract.`,
+    null,
+  )
+
+  p.at(level === '2b' ? 90 : 50)
+  const ack = st().mails.find((m) => m.subject.startsWith('RE: Niet uitvoeren'))
+  expect(ack?.fromName).toBe(c.apClerkName)
+  expect(ack?.body).toContain('betaalrun')
+
+  for (const min of [70, 100, 125, 150, 185, 200]) {
+    p.at(min)
+    p.triage()
+  }
+  // crediteuren knows already, so nobody comes asking at 14:40
+  expect(p.chat('servicedesk').some((m) => m.text.includes('van crediteuren vraagt'))).toBe(false)
+  if (level !== '1') {
+    const own = p.incidentOf('Inbox rule', c.ruleMakerSam)
+    expect(own, 'own rule incident').toBeTruthy()
+    st().closeIncident(
+      own!.number,
+      'BenignPositive',
+      'SuspiciousButExpected',
+      'eigen regel, vanaf kantoor',
+    )
+  }
+
+  p.at(205)
+  st().setTicket({
+    incident: bec!.number,
+    who: `${c.victim}, aanvaller via ${c.proxyIp} en ${c.replayIp}; valse mail aan ${c.apClerk}`,
+    what: 'True positive: phishing met een proxy, postvak overgenomen, regel die betalingsmail verstopt, valse rekeningwijziging.',
+    when: 'Phishing 10:32 UTC, regel 11:22 UTC, valse mail 12:34 UTC',
+    where: 'EmailEvents, EmailPostDeliveryEvents, SigninLogs, OfficeActivity',
+    impact: 'Een postvak van Finance ingezien, poging tot betalingsfraude.',
+    nextStep: 'Crediteuren gewaarschuwd, sessies ingetrokken, regel verwijderd, CERT neemt over.',
+  })
+  st().saveTicket()
+  p.at(215)
+  st().setHandover({
+    open: `Incident ${bec!.number} bij CERT.`,
+    done: 'Crediteuren gewaarschuwd, sessies ingetrokken, regel verwijderd, geescaleerd naar CERT.',
+    pending: 'CERT kijkt naar de andere klikkers; privacy officer over de AVG.',
+    first: 'Controleer in OfficeActivity de regels van de andere ontvangers.',
+  })
+  st().submitHandover()
+  expect(
+    st()
+      .messages.filter((m) => /\{[a-zA-Z]+\}/.test(m.text))
+      .map((m) => m.text),
+  ).toEqual([])
+  return { s, g: gradeFromStore(st())! }
+}
+
+describe('vrijdagmiddag, played through', () => {
+  for (const [level, seed] of [
+    ['1', 'vrijdag-01'],
+    ['2a', 'vrijdag-02'],
+    ['2a', 'vrijdag-05'],
+    ['2b', 'vrijdag-03'],
+  ] as const) {
+    it(`a careful analyst stops the payment and scores full marks (${level}, ${seed})`, () => {
+      const { g } = careful(level, seed)
+      expect(g.correctness.items.filter((i) => !i.ok).map((i) => i.id)).toEqual([])
+      expect(g.order.items.filter((o) => o.applicable && !o.ok).map((o) => o.before)).toEqual([])
+      expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
+      expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
+      expect(g.consequences).toEqual([])
+      expect(g.total).toBe(100)
+    })
+  }
+
+  it('crediteuren comes asking on level 1 when nobody warned them, and the shared box answers', () => {
+    const s = session('vrijdag-01', '1')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(101)
+    const ask = p.chat('servicedesk').find((m) => m.text.includes('van crediteuren vraagt'))
+    expect(ask?.text).toContain(c.apClerkName)
+    st().sendMail(
+      ['crediteuren@noordkabel.example'],
+      'Rekeningwijziging Fiberwerken',
+      'Niet doen.',
+      null,
+    )
+    p.at(108)
+    const ack = st().mails.find((m) => m.subject === 'RE: Rekeningwijziging Fiberwerken')
+    expect(ack?.fromName).toBe(c.apClerkName)
+    expect(ack?.from).toBe('crediteuren@noordkabel.example')
+  })
+
+  it('a hasty analyst closes the rule as noise and the money goes', () => {
+    const s = session('vrijdag-04', '2a')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(14)
+    p.triage()
+    const bec = p.incidentOf('Inbox rule', c.victimSam)!
+    st().closeIncident(
+      bec.number,
+      'FalsePositive',
+      'IncorrectAlertLogic',
+      'eigen regel van de gebruiker',
+    )
+    // and resets the colleague with the honest rule, to be safe
+    p.at(130)
+    p.triage()
+    const own = p.incidentOf('Inbox rule', c.ruleMakerSam)!
+    p.it('revoke', c.ruleMaker, own.number)
+    p.at(200)
+    st().setHandover({ open: '-', done: '-', pending: '-', first: '-' })
+    st().submitHandover()
+    const g = gradeFromStore(st())!
+    expect(g.consequences.map((x) => x.id).sort()).toEqual(
+      ['maker-reset', 'payment-gone', 'rule-stays', 'still-in'].sort(),
+    )
+    expect(g.consequences.find((x) => x.id === 'payment-gone')!.text).toContain(c.fraudIban)
+    expect(g.total).toBeLessThan(40)
+  })
+})

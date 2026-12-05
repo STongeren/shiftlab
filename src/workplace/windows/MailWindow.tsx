@@ -166,6 +166,7 @@ export function MailWindow() {
                 <option value="cert@noordkabel.example">CERT</option>
                 <option value="privacy@noordkabel.example">Privacy officer</option>
                 <option value="servicedesk@noordkabel.example">Servicedesk</option>
+                <option value="crediteuren@noordkabel.example">Crediteuren</option>
               </datalist>
               <input
                 className="input"

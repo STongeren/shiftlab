@@ -74,12 +74,25 @@ Elke inject heeft een `id`, een `atMin` (minuten na de start van de dienst, simt
 | `rows`   | rijen die echt gebeurd zijn; de tabel-timing (vertraging, afwijking) geldt                                                                 | `table`, `rows` met `offsetMin`                                                                       |
 | `outage` | een bron valt uit: rijen in het venster komen nooit aan                                                                                    | `table`, `fromMin`, `toMin`, `where` (bijvoorbeeld een host), `reason`                                |
 | `timing` | een bron komt laat of met een klok die afwijkt, vanaf dit moment                                                                           | `table`, `delayMeanMin`, `skewMin`, `reason`                                                          |
-| `reply`  | wat fraudedesk of NOC antwoordt op een verzoek van de speler                                                                               | `to`, `request` (crm, sim, block; block-ip, isolate, change), `target`, `delayMin`, `text`            |
+| `reply`  | wat fraudedesk, NOC, IT-beheer of een geadresseerde antwoordt op een verzoek of mail van de speler                                         | `to` (fraud, noc, it, mail), `request`, `target`, `delayMin`, `text`, `fromName` (bij mail)           |
 | `script` | rijen die van de wereld afhangen (wie klikte, welke host): een functie die ze met de generator-helpers neerzet, zodat ze op de ruis lijken | `run(c)` met `c.ds`, `c.world`, `c.rng`, `c.at`, `c.cast`, `c.ctx(label, at?)`                        |
 
 Wie spreekt is een rol uit het rooster (`{ role: 'l2' }`, `lead`, `cert`, `noc`, `noc2`, `change`, `fraud`, `fraud2`, `servicedesk`, `servicedesk2`) of een naam (`{ name: 'Annemiek Peeters' }`). Rollen krijgen per seed een andere medewerker uit de gegenereerde wereld, met een mailadres dat in de logs klopt. Externe afzenders zijn `{ address, name, external: true }`.
 
 `rows`, `outage`, `timing` en `script` gaan de generator in voordat de historie wordt gemaakt (een `script` draait op zijn `atMin`, maar schrijft in het verleden en de toekomst zoals het wil). De rest levert de motor af op de klok. Een `reply` heeft geen tijd: die wordt gebruikt zodra de speler het verzoek doet.
+
+Verzoeken per `to`:
+
+- `fraud`: crm, sim, block.
+- `noc`: block-ip, isolate, change.
+- `it`: revoke, inbox-rule, purge, block-sender.
+- `mail`: altijd send, met het adres als `target`.
+
+Een account als doel mag met of zonder domein. Een mail-`reply` komt van `fromName`, bijvoorbeeld `{apClerkName}`, vanaf het adres waar de speler heen mailde.
+
+Elke inject kan `unlessDone` dragen: het id van een verwachte handeling. Heeft de speler die al gedaan, dan blijft de inject weg. Zo komt niemand vragen wat het SOC al verteld heeft.
+
+Een journaalregel van een incidenthandeling draagt `incidentTitle` en `incidentEntities`. Een `match.text` kan zo twee incidenten van dezelfde regel uit elkaar houden op het account: `{ruleMakerSam}`.
 
 `timing` met een `where` geldt alleen voor de rijen waarvan die kolommen kloppen: zo loopt de proxy in CET terwijl de firewall in dezelfde tabel in UTC blijft. Een `alert` met `provider` komt uit een ander product dan de eigen regels, bijvoorbeeld Identity Protection.
 

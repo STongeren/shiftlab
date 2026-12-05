@@ -344,6 +344,16 @@ describe('where and comparison operators', () => {
     ).toBe(1)
   })
 
+  it('takes RE2 inline flags, as KQL does', () => {
+    // (?i) at the start makes the match case-insensitive; JavaScript has no inline flags.
+    expect(rows(`Events | where CommandLine matches regex "(?i)-ENC" | count`)[0].Count).toBe(
+      rows(`Events | where CommandLine matches regex "-[eE][nN][cC]" | count`)[0].Count,
+    )
+    expect(rows(`print x = extract("(?i)(POWERSHELL)", 1, "c:\\\\powershell.exe")`)[0].x).toBe(
+      'powershell',
+    )
+  })
+
   it('null in a numeric column compares as unknown, so the row is dropped by both tests', () => {
     // LogonType is null on 4688 and 4672; neither "== 3" nor "!= 3" keeps them.
     expect(rows('Events | where LogonType == 3 | count')[0].Count).toBe(3)

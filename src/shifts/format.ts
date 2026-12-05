@@ -192,6 +192,8 @@ interface InjectBase {
   levels?: LevelId[]
   /** Only when this incident is switched on. */
   incident?: string
+  /** Skipped when the player already did this expected action: nobody asks what you already told them. */
+  unlessDone?: string
 }
 
 export interface MailInject extends InjectBase {
@@ -205,7 +207,7 @@ export interface MailInject extends InjectBase {
   auth?: {
     spf?: 'pass' | 'fail' | 'softfail' | 'none'
     dkim?: 'pass' | 'fail' | 'none'
-    dmarc?: 'pass' | 'fail' | 'none'
+    dmarc?: 'pass' | 'fail' | 'none' | 'bestguesspass'
   }
   attachments?: { name: string; size: string }[]
   /**
@@ -223,7 +225,7 @@ export interface MailInject extends InjectBase {
     auth?: {
       spf?: 'pass' | 'fail' | 'softfail' | 'none'
       dkim?: 'pass' | 'fail' | 'none'
-      dmarc?: 'pass' | 'fail' | 'none'
+      dmarc?: 'pass' | 'fail' | 'none' | 'bestguesspass'
     }
   }
 }
@@ -307,13 +309,15 @@ export interface TimingInject extends InjectBase {
 /** What the fraud desk or NOC answers when the player makes a request. */
 export interface ReplyInject extends InjectBase {
   kind: 'reply'
-  to: 'fraud' | 'noc'
-  /** fraud: crm, sim, block. noc: block-ip, isolate, change. */
+  to: 'fraud' | 'noc' | 'it' | 'mail'
+  /** fraud: crm, sim, block. noc: block-ip, isolate, change. it: revoke, inbox-rule, purge, block-sender. mail: send. */
   request: string
   /** Matches on the request target when given (msisdn, host, ip). */
   target?: string
   delayMin: number
   text: string
+  /** mail: who answers, a name; {apClerkName} works. Without it the address book decides. */
+  fromName?: string
 }
 
 /** What a script inject gets: the dataset and its helpers at the inject's time. */
@@ -609,6 +613,9 @@ export function validateShift(shift: Shift): string[] {
     if (e.incident && !incIds.has(e.incident))
       out.push(`verwachte handeling ${e.id} hoort bij onbekend incident ${e.incident}`)
   }
+  for (const i of shift.injects)
+    if (i.unlessDone && !expIds.has(i.unlessDone))
+      out.push(`inject ${i.id}: unlessDone ${i.unlessDone} is geen verwachte handeling`)
   for (const o of shift.order) {
     if (!expIds.has(o.before)) out.push(`volgorde: ${o.before} is geen verwachte handeling`)
     if (!expIds.has(o.after)) out.push(`volgorde: ${o.after} is geen verwachte handeling`)

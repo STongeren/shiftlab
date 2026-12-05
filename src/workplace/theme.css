@@ -398,12 +398,14 @@ textarea {
 }
 .seg {
   display: inline-flex;
+  flex: none;
   border: 1px solid var(--line-2);
   border-radius: var(--r);
   overflow: hidden;
 }
 .seg button {
   height: 26px;
+  white-space: nowrap;
   padding: 0 10px;
   border: 0;
   background: transparent;
