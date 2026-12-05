@@ -194,7 +194,21 @@ function careful(level: LevelId, seed: string) {
   const fake = p.query(
     `EmailEvents | where SenderFromAddress == "${s.dataset.world.employeeByUpn.get(c.victim)!.email}" and EmailDirection == "Intra-org" | where Subject has "rekeningnummer"`,
   )
-  expect(fake.length).toBe(1)
+  // on 1 and 2a the sessions were revoked before 13:30: the token is refused and the fake never goes out
+  const inTime = level !== '2b'
+  expect(fake.length).toBe(inTime ? 0 : 1)
+  expect(s.run!.flags.has('fraud-prevented')).toBe(inTime)
+  if (inTime) {
+    const refused = p.query(
+      `AADNonInteractiveUserSignInLogs | where UserPrincipalName == "${c.victim}" and IPAddress == "${c.replayIp}" and ResultType == "50173" | project SessionId, ResultDescription`,
+    )
+    expect(refused.length).toBeGreaterThanOrEqual(1)
+    expect(refused.every((r) => r.SessionId === proxySession)).toBe(true)
+    expect(String(refused[0].ResultDescription)).toContain('revoked')
+    expect(
+      p.query(`OfficeActivity | where UserId == "${c.victim}" and Operation == "Send"`),
+    ).toEqual([])
+  }
   st().sendMail(
     [s.dataset.world.employeeByUpn.get(c.apClerk)!.email],
     'Niet uitvoeren: rekeningwijziging Fiberwerken',
@@ -255,6 +269,8 @@ function careful(level: LevelId, seed: string) {
   ).toEqual([])
   const g = gradeFromStore(st())!
   expect(JSON.stringify(g).match(/\{[a-zA-Z]+(:[^}]*)?\}/g) ?? []).toEqual([])
+  // the debrief keeps the step, and says it did not happen
+  expect(!!g.attack.find((a) => a.id === 'fraud-mail')?.prevented).toBe(inTime)
   return { s, g }
 }
 
@@ -370,11 +386,90 @@ describe('vrijdagmiddag, played through', () => {
     expect(said.some((t) => t.includes(`voor ${admin}: opgepakt`))).toBe(true)
   })
 
-  it('cleaning up the mailbox without warning crediteuren still loses the money', () => {
+  it('revoking in time stops the fake change, even without a word to crediteuren', () => {
     const s = session('vrijdag-06', '2a')
     const p = play(s)
     const c = s.run!.cast
     p.at(14)
+    p.triage()
+    const bec = p.incidentOf('Inbox rule', c.victimSam)!
+    p.it('revoke', c.victimSam, bec.number)
+    p.it('inbox-rule', c.victim, bec.number)
+    p.at(200)
+    st().setHandover({ open: '-', done: '-', pending: '-', first: '-' })
+    st().submitHandover()
+    const g = gradeFromStore(st())!
+    const ids = g.consequences.map((x) => x.id)
+    expect(ids).not.toContain('payment-gone')
+    expect(ids).not.toContain('still-in')
+    expect(g.attack.find((a) => a.id === 'fraud-mail')?.prevented?.text).toContain('50173')
+    // the warning is still part of the job
+    expect(g.correctness.items.find((i) => i.id === 'warn-ap')?.ok).toBe(false)
+  })
+
+  it('a warning before the fake arrives gets an honest answer, and the clerk reports it when it comes', () => {
+    const s = session('vrijdag-06', '1')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(5)
+    st().sendMail(
+      ['crediteuren@noordkabel.example'],
+      'Let op met rekeningwijzigingen',
+      'Postvak overgenomen.',
+      null,
+    )
+    p.at(12)
+    const early = st().mails.find((m) => m.subject === 'RE: Let op met rekeningwijzigingen')
+    expect(early?.body).toContain('Er ligt nu geen wijziging')
+    expect(early?.body).not.toContain('staat stil')
+    // nobody revoked: the fake goes out at 13:34 and the warned clerk sends it on
+    p.at(45)
+    const fw = st().mails.find((m) => m.subject.startsWith('FW: Fiberwerken'))
+    expect(fw?.fromName).toBe(c.apClerkName)
+    expect(fw?.body).toContain(c.fraudIban)
+    // a warning after it arrived gets the other answer
+    st().sendMail(
+      [s.dataset.world.employeeByUpn.get(c.apClerk)!.email],
+      'Niet uitvoeren',
+      'Niet doen.',
+      null,
+    )
+    p.at(55)
+    expect(st().mails.find((m) => m.subject === 'RE: Niet uitvoeren')?.body).toContain('staat stil')
+  })
+
+  it('IT acts on a request without an incident, and the servicedesk calls the user back', () => {
+    const s = session('vrijdag-06', '2b')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(5)
+    st().setChannel('servicedesk')
+    st().sendChat('', {
+      kind: 'it-request',
+      incident: 0,
+      subtype: 'block-sender',
+      target: c.lookalike,
+      text: '',
+    })
+    st().sendChat(`Heeft ${c.clicker3Name} op die pagina iets ingevuld?`, null)
+    p.at(20)
+    const said = p.chat('servicedesk').map((m) => m.text)
+    expect(said.some((t) => t.includes('graag het incidentnummer'))).toBe(false)
+    expect(said.some((t) => t.includes('servicedeskticket'))).toBe(true)
+    expect(said.some((t) => t.includes(`${c.clicker3Name} teruggebeld`))).toBe(true)
+    expect(said.some((t) => t.startsWith('Niets bijzonders'))).toBe(false)
+    // the colleague who took the call is the one who calls back
+    const msgs = p.chat('servicedesk')
+    const call = msgs.find((m) => m.text.includes('belt:'))
+    const back = msgs.find((m) => m.text.includes('teruggebeld'))
+    expect(back?.from).toBe(call?.from)
+  })
+
+  it('revoking after the fake went out does not take it back: the money goes without a warning', () => {
+    const s = session('vrijdag-06', '2a')
+    const p = play(s)
+    const c = s.run!.cast
+    p.at(40)
     p.triage()
     const bec = p.incidentOf('Inbox rule', c.victimSam)!
     p.it('revoke', c.victimSam, bec.number)

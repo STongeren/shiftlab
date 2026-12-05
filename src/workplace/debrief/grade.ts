@@ -51,6 +51,7 @@ export function gradeFromStore(st: WorkplaceState): Grade | null {
       avg: { submittedAt: st.notifications.avg.submittedAt, awareAt: st.notifications.avg.awareAt },
     },
     incidents,
+    flags: [...s.run.flags],
   })
   const facts: IncidentFact[] = currentIncidents(s.dataset, now).map((i) => ({
     number: i.number,

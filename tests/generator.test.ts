@@ -132,6 +132,50 @@ describe('Entra sign-in details', () => {
     for (const r of risk) expect(r.DetectionTimingType).toBe('realtime')
   })
 
+  it("someone's own laptop has one device id, in both sign-in tables", () => {
+    const ds = build('device-id', { thinHistoryDays: 0 })
+    ds.ensure(SHIFT + 2 * HOUR)
+    const ids = new Map<string, Set<string>>()
+    for (const table of ['SigninLogs', 'AADNonInteractiveUserSignInLogs'])
+      for (const r of ds.table(table).rows) {
+        const d = typeof r.DeviceDetail === 'string' ? JSON.parse(r.DeviceDetail) : r.DeviceDetail
+        const name = String(d?.displayName ?? '')
+        if (!name || !d.deviceId) continue
+        const set = ids.get(name) ?? new Set<string>()
+        set.add(String(d.deviceId))
+        ids.set(name, set)
+      }
+    expect(ids.size).toBeGreaterThan(5)
+    for (const [name, set] of ids) expect(set.size, name).toBe(1)
+    // and a managed laptop always has one
+    const managed = ds
+      .table('AADNonInteractiveUserSignInLogs')
+      .rows.map((r) => JSON.parse(String(r.DeviceDetail)))
+      .filter((d) => d.isManaged)
+    expect(managed.length).toBeGreaterThan(0)
+    expect(managed.every((d) => d.deviceId !== '')).toBe(true)
+  })
+
+  it('rows that do not happen after all are taken out, from a moment on, and the rest stays in order', () => {
+    const ds = build('retract', { thinHistoryDays: 0 })
+    ds.ensure(SHIFT + 2 * HOUR)
+    const t = ds.table('SigninLogs')
+    const before = t.rows.length
+    const upn = String(t.rows[t.rows.length - 1].UserPrincipalName)
+    const later = t.rows.filter(
+      (r) => r.UserPrincipalName === upn && Number(r.TimeGenerated) > SHIFT,
+    )
+    const earlier = t.rows.filter(
+      (r) => r.UserPrincipalName === upn && Number(r.TimeGenerated) <= SHIFT,
+    )
+    const gone = ds.retract('SigninLogs', SHIFT, (r) => r.UserPrincipalName === upn)
+    expect(gone.length).toBe(later.length)
+    expect(t.rows.length).toBe(before - later.length)
+    expect(t.where('UserPrincipalName', upn).length).toBe(earlier.length)
+    const times = ds.rows('SigninLogs', 0, Infinity).map((r) => Number(r.TimeGenerated))
+    expect(times.every((x, i) => i === 0 || times[i - 1] <= x)).toBe(true)
+  })
+
   it('a night of work keeps one Entra session across midnight UTC', () => {
     const e = build('session-day').world.employees[0]
     // Tuesday 23:30 and Wednesday 01:30 Amsterdam: one night shift

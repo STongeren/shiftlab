@@ -429,3 +429,26 @@ describe('colleagues with investigation state', () => {
     expect(plan[0].text).toMatch(/Escaleren/)
   })
 })
+
+describe('reported mail headers', () => {
+  it('Date is the moment of sending: before the first Received hop', async () => {
+    const { buildHeaders } = await import('../src/workplace/mailbox')
+    const at = Date.UTC(2026, 11, 11, 10, 32)
+    for (const internal of [false, true]) {
+      const h = buildHeaders({
+        from: internal ? 'a.b@noordkabel.example' : 'no-reply@sender.example',
+        to: ['c.d@noordkabel.example'],
+        subject: 'x',
+        at,
+        messageId: 'm@x',
+        senderIp: '203.0.113.9',
+        senderHost: 'mta.sender.example',
+        internal,
+      })
+      const received = [...h.matchAll(/^Received: .*; (.+)$/gm)].map((m) => Date.parse(m[1]))
+      const date = Date.parse(/^Date: (.+)$/m.exec(h)![1])
+      expect(received.length).toBeGreaterThan(1)
+      expect(date).toBeLessThan(Math.min(...received))
+    }
+  })
+})

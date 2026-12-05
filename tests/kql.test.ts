@@ -1294,7 +1294,7 @@ describe('watchlists', () => {
         now,
       },
     )
-    expect(one.rows[0].Tool).toBe('Nessus')
+    expect(one.rows[0].Tool).toBe('Authenticated network scan')
   })
 
   it('an unknown alias is a semantic error that names the known ones', () => {

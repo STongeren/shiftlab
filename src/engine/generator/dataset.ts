@@ -158,7 +158,7 @@ export class Dataset {
                 ? {
                     IpAddress: key,
                     Owner: 'Vulnerability management',
-                    Tool: 'Nessus',
+                    Tool: 'Authenticated network scan',
                     Reason: 'Authorised scanner',
                   }
                 : { Upn: key, Role: this.world.employeeByUpn.get(key)?.role ?? '', Reason: 'Board' }
@@ -254,6 +254,15 @@ export class Dataset {
     if (this.lost(table, eventMs, row)) return row
     t.push(row)
     return row
+  }
+
+  /**
+   * Rows laid in ahead that do not happen after all, because the analyst got
+   * there first: a revoked token that is no longer used. Only rows after
+   * `after` (TimeGenerated) go; what already happened stays.
+   */
+  retract(table: string, after: number, match: (r: Row) => boolean): Row[] {
+    return this.table(table).remove((r) => Number(r[TIME_COLUMN]) > after && match(r))
   }
 
   /** A source stops delivering for a while: an agent that is off, a forwarder that is down. */

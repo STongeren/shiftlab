@@ -37,7 +37,7 @@ import {
   type WindowId,
 } from './model'
 import type { Session } from './session'
-import { matchesExpected, type Inject, type ResolvedInject } from '../shifts'
+import { matchesExpected, type Inject, type ReplyInject, type ResolvedInject } from '../shifts'
 import { certQuestions, deriveState, type InvestigationState } from '../engine/state'
 import { startSync } from './trainer/sync'
 import { sfx } from './sfx'
@@ -83,6 +83,8 @@ export interface LogsState {
 interface PendingChat {
   due: number
   message: ChatMessage
+  /** The shift's answer to a request, whose effect on the data starts when it arrives. */
+  effect?: ReplyInject
 }
 
 interface PendingMail {
@@ -308,6 +310,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           )
         )
       },
+      shiftAnswer: (m) => s.run?.answerFor(m.channel, m.text) ?? null,
       lookupTicket: (id) => {
         // what the colleague can see in the ITSM tool right now
         const t = now()
@@ -461,6 +464,9 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
             unread[m.channel] = (unread[m.channel] ?? 0) + 1
         patch.messages = [...st.messages, ...delivered]
         patch.pendingChat = st.pendingChat.filter((p) => p.due > t)
+        // what IT or the NOC did changes the data from that moment on
+        for (const p of dueChat)
+          if (p.effect && s.run) s.run.applyEffect(s.dataset, p.effect, p.due)
         patch.unread = unread
         sfx.arrive()
         pulse('chat')
@@ -485,6 +491,11 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           if (inj.unlessDone) {
             const e = run.shift.expected.find((x) => x.id === inj.unlessDone)
             if (e && st.journal.some((a) => matchesExpected(a, e))) continue
+          }
+          if (inj.unlessFlag && run.flags.has(inj.unlessFlag)) continue
+          if (inj.ifDone) {
+            const e = run.shift.expected.find((x) => x.id === inj.ifDone)
+            if (!e || !st.journal.some((a) => matchesExpected(a, e))) continue
           }
           if (inj.kind === 'mail') newMails.push(run.mail(inj, r.at, s.roster, s.player))
           else if (inj.kind === 'chat') newMsgs.push(run.chat(inj, r.at, s.roster))
@@ -907,7 +918,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         let scripted: ReturnType<NonNullable<Session['run']>['replyFor']> = null
         let address = internal[0]
         for (const a of internal) {
-          scripted = s.run?.replyFor('mail', 'send', a) ?? null
+          scripted = s.run?.replyFor('mail', 'send', a, now()) ?? null
           if (scripted) {
             address = a
             break
@@ -983,6 +994,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
                   : 'noc',
               action.subtype,
               action.target,
+              now(),
             )
           : null
       schedule(msg, !!reply)
@@ -1008,6 +1020,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
                 text: reply.text,
                 action: null,
               },
+              effect: reply,
             },
           ],
         }))

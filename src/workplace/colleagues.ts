@@ -17,6 +17,8 @@ export interface ReplyContext {
   ourAccount?: (target: string) => boolean
   /** A change or incident ticket as the ITSM tool has it now, or null. */
   lookupTicket?: (id: string) => { summary: string; transcript: string } | null
+  /** The shift's own answer to a plain message in this channel, or null. */
+  shiftAnswer?: (msg: ChatMessage) => string | null
 }
 
 const TICKET_ID = /\b(?:CHG|INC)-\d{2}-\d{4}\b/gi
@@ -156,6 +158,20 @@ export function replyPlan(
   const you = playerName.split(' ')[0]
   const a = msg.action
   if (!a) {
+    // the shift knows what the desk found out: the user called back, the box checked
+    const own = msg.channel !== 'soc' && msg.channel !== 'cert' ? ctx?.shiftAnswer?.(msg) : null
+    if (own) {
+      // the desk's first colleague takes the calls in a shift, so the one who took it calls back
+      const desk = awake.includes(people[0]) ? people[0] : from
+      return [
+        {
+          delayMs: base,
+          from: desk,
+          text: rng.pick([`Zie ik, ${you}. Ik ga erachteraan.`, 'Moment, ik bel even.']),
+        },
+        { delayMs: base + rng.int(3 * MINUTE, 6 * MINUTE), from: desk, text: own },
+      ]
+    }
     const asks = msg.text.includes('?')
     // L2 and CERT answer questions through their own route, so no empty promise
     if (asks && (msg.channel === 'soc' || msg.channel === 'cert'))
@@ -311,11 +327,12 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
         {
           delayMs: rng.int(MINUTE, 4 * MINUTE),
           from: d,
+          // without an incident IT still acts on the SOC's word, and logs it on its own ticket
           text: a.incident
             ? `${what} voor ${a.target}: opgepakt door IT-beheer, gelogd onder ${inc}.`
-            : `${what} voor ${a.target}: graag het incidentnummer erbij, dan zet ik het door naar IT-beheer.`,
+            : `${what} voor ${a.target}: opgepakt door IT-beheer. Er hangt nog geen incident aan, dus ik log het op een servicedeskticket; zet het incidentnummer in je ticket zodra je er een hebt.`,
         },
-        ...(a.incident && !ctx?.scripted
+        ...(!ctx?.scripted
           ? [
               {
                 delayMs: rng.int(6 * MINUTE, 15 * MINUTE),

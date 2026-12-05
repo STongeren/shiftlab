@@ -41,6 +41,23 @@ export class Table {
     for (const r of rows) this.push(r)
   }
 
+  /** Take out the rows that match; the rest keeps its order, so the sorted part stays sorted. */
+  remove(match: (r: Row) => boolean): Row[] {
+    const gone: Row[] = []
+    const keep: Row[] = []
+    let goneSorted = 0
+    this.rows.forEach((r, i) => {
+      if (!match(r)) return void keep.push(r)
+      gone.push(r)
+      if (i < this.sortedLength) goneSorted++
+    })
+    if (!gone.length) return gone
+    this.rows = keep
+    this.sortedLength -= goneSorted
+    this.valueIndex.clear()
+    return gone
+  }
+
   /**
    * Bring the rows in time order, stable on insertion order for equal times.
    * The generator appends an hour at a time, so only the new tail is sorted and

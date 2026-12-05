@@ -136,12 +136,18 @@ export function Debrief() {
                           {s.technique.id} {s.technique.name}
                         </b>{' '}
                         <span className="faint">{s.tactic}</span>
-                        <div>{s.what}</div>
-                        <div className="small muted">
-                          {s.evidence
-                            .map((e) => `${e.table} waar ${e.column} = ${e.value}`)
-                            .join('; ')}
-                        </div>
+                        <div className={s.prevented ? 'faint' : undefined}>{s.what}</div>
+                        {s.prevented ? (
+                          <div>
+                            <b>Voorkomen.</b> {s.prevented.text}
+                          </div>
+                        ) : (
+                          <div className="small muted">
+                            {s.evidence
+                              .map((e) => `${e.table} waar ${e.column} = ${e.value}`)
+                              .join('; ')}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}

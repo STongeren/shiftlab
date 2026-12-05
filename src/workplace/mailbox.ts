@@ -71,7 +71,9 @@ export function buildHeaders(h: HeaderInput): string {
     `To: ${h.to.join(', ')}`,
   )
   if (h.cc && h.cc.length) lines.push(`Cc: ${h.cc.join(', ')}`)
-  lines.push(`Subject: ${h.subject}`, `Date: ${rfcDate(h.at)}`, `Message-ID: <${h.messageId}>`)
+  // Date is the sender's clock at sending: before the first Received hop, never after delivery
+  const sent = h.internal ? t0 + 55_000 : t0 - 20_000
+  lines.push(`Subject: ${h.subject}`, `Date: ${rfcDate(sent)}`, `Message-ID: <${h.messageId}>`)
   if (h.inReplyTo) lines.push(`In-Reply-To: <${h.inReplyTo}>`, `References: <${h.inReplyTo}>`)
   lines.push(
     `MIME-Version: 1.0`,

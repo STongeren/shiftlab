@@ -158,6 +158,36 @@ export class ShiftRun {
     }
   }
 
+  /** A desk's own answer to a plain message, if the shift has one that matches. */
+  answerFor(channel: ChatMessage['channel'], text: string): string | null {
+    const hit = (this.shift.answers ?? []).find(
+      (a) =>
+        a.channel === channel &&
+        (!a.levels || a.levels.includes(this.level)) &&
+        new RegExp(this.fill(a.match), 'i').test(text),
+    )
+    return hit ? this.fill(hit.text) : null
+  }
+
+  /** How the player's requests changed the world: a token revoked before the attacker used it again. */
+  readonly flags = new Set<string>()
+
+  /** Carry out what an answered request changes in the data, at the time of the answer. */
+  applyEffect(ds: Dataset, reply: ReplyInject, at: number): void {
+    if (!reply.effect) return
+    reply.effect({
+      ds,
+      world: ds.world,
+      rng: new Rng(`${ds.seed}:effect:${reply.id}`),
+      at,
+      shiftStart: this.shiftStart,
+      level: this.level,
+      cast: this.cast,
+      ctx: (label, t = at) => ds.ctx(t, `effect:${reply.id}:${label}`),
+      flag: (name) => this.flags.add(name),
+    })
+  }
+
   applyTiming(ds: Dataset, inject: TimingInject): void {
     const timing = {
       ...(inject.delayMeanMin !== undefined ? { delayMeanMs: inject.delayMeanMin * MINUTE } : {}),
@@ -185,11 +215,23 @@ export class ShiftRun {
   }
 
   /** The answer a shift prescribes for a request, if any. */
-  replyFor(to: ReplyInject['to'], request: string, target: string): ReplyInject | null {
+  replyFor(
+    to: ReplyInject['to'],
+    request: string,
+    target: string,
+    at?: number,
+  ): ReplyInject | null {
     const t = sameTarget(target)
     const hit =
       this.replies.find((r) => {
         if (r.to !== to || r.request !== request) return false
+        // an answer that only fits from a moment on, or while the world is still unchanged
+        if (
+          r.fromMin !== undefined &&
+          (at === undefined || at < this.shiftStart + r.fromMin * MINUTE)
+        )
+          return false
+        if (r.unlessFlag && this.flags.has(r.unlessFlag)) return false
         if (!r.target) return true
         // the target may name this seed's cast: {victimMsisdn}
         const want = sameTarget(this.fill(r.target))

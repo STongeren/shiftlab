@@ -363,7 +363,7 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
             : '',
     },
     DeviceDetail: {
-      deviceId: managed ? (o.deviceId ?? (ws ? entraDeviceId(ws.deviceId) : r.uuid())) : '',
+      deviceId: managed ? (o.deviceId ?? deviceIdOf(ws, e)) : '',
       displayName: managed ? e.deviceName : '',
       operatingSystem: mobile
         ? browser.includes('Safari')
@@ -472,6 +472,15 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
 }
 
 /** Entra device id of a host, derived from its MDE device id. */
+/**
+ * The Entra device id of someone's own laptop: from the host when the estate
+ * models it, otherwise derived from the device name, so it is the same on every
+ * sign-in and in both sign-in tables. A new id per sign-in reads as a new device.
+ */
+function deviceIdOf(ws: { deviceId: string } | undefined, e: Employee): string {
+  return ws ? entraDeviceId(ws.deviceId) : stableId(`device:${e.deviceName || e.upn}`)
+}
+
 export function entraDeviceId(deviceId: string): string {
   const h = deviceId.padEnd(32, '0')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
@@ -791,7 +800,7 @@ export function nonInteractiveRow(ctx: HourCtx, e: Employee, o: NonInteractiveOp
         : { errorCode: Number(resultType), failureReason: reason },
     ),
     DeviceDetail: JSON.stringify({
-      deviceId: managed && ws ? entraDeviceId(ws.deviceId) : '',
+      deviceId: managed ? deviceIdOf(ws, e) : '',
       displayName: managed ? e.deviceName : '',
       operatingSystem: mobile ? 'Ios 18.1' : 'Windows10',
       browser: web ? 'Edge 131.0.0' : mobile ? 'Mobile Safari 18.1' : '',
