@@ -13,6 +13,7 @@ import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
 import { nonInteractiveSource, privacyVpnSource, signinSource } from './sources/signin'
 import { sysmonSource } from './sources/sysmon'
+import { staleCredentialsSource } from './sources/staleCredentials'
 import { sysmonAccessSource } from './sources/sysmonAccess'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
@@ -31,6 +32,7 @@ export const DEFAULT_SOURCES: Source[] = [
   officeSource,
   sysmonSource,
   sysmonAccessSource,
+  staleCredentialsSource,
 ]
 
 export interface DatasetOptions {

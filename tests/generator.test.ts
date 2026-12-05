@@ -14,6 +14,7 @@ import { runQuery } from '../src/engine/kql'
 import { KQL_CHEATSHEET } from '../src/workplace/kqlCheatsheet'
 import { LOGON_TYPE_NAME } from '../src/engine/generator/sources/windows'
 import { daySession } from '../src/engine/generator/sources/signin'
+import { stalePairs } from '../src/engine/generator/sources/staleCredentials'
 
 // Tuesday 2026-12-08 07:00 Amsterdam.
 const SHIFT = Date.UTC(2026, 11, 8, 6, 0, 0)
@@ -644,9 +645,49 @@ describe('estate DNS, Sysmon beyond 1 and 3, agent notes', () => {
       expect([...(r.kinds as string[])].sort()).toEqual(['CreateKey', 'DeleteKey'])
   })
 
-  it('adds no alert for the lsass access of Defender and the sensor', () => {
+  it('stale credentials fail in a steady rhythm, from the same source to the same target', () => {
+    const week = build('stale', { fullHistoryHours: 48, thinHistoryDays: 2 })
+    const end = SHIFT + HOUR
+    week.ensure(end)
+    const pairs = stalePairs(week.world)
+    expect(pairs.length).toBe(2)
+    for (const p of pairs) {
+      const times = week
+        .table('SecurityEvent')
+        .rows.filter(
+          (r) =>
+            r.EventID === 4625 &&
+            r.TargetUserName === p.account &&
+            r.Computer === p.target.fqdn &&
+            r.IpAddress === p.source.ip,
+        )
+        .map((r) => Number(r.TimeGenerated))
+        .sort((a, b) => a - b)
+      // the service account tries all week, also in the thin history
+      if (!p.officeHours) expect(times[0]).toBeLessThan(end - 3 * 24 * HOUR)
+      expect(times.length).toBeGreaterThan(20)
+      // inside one run of tries the gap is the rhythm, give or take the jitter
+      const gaps = times.slice(1).map((t, i) => t - times[i])
+      const inRun = gaps.filter((g) => g < 2 * p.every * 60_000)
+      expect(inRun.length).toBeGreaterThan(10)
+      for (const g of inRun) expect(Math.abs(g - p.every * 60_000)).toBeLessThan(30_000)
+    }
+    // below the brute-force rule: never 20 from one source in an hour
+    const perHour = new Map<string, number>()
+    for (const r of week.table('SecurityEvent').rows)
+      if (r.EventID === 4625) {
+        const k = `${String(r.IpAddress)}#${Math.floor(Number(r.TimeGenerated) / HOUR)}`
+        perHour.set(k, (perHour.get(k) ?? 0) + 1)
+      }
+    for (const p of pairs)
+      for (const [k, n] of perHour) if (k.startsWith(`${p.source.ip}#`)) expect(n).toBeLessThan(20)
+  })
+
+  it('adds no alert for the lsass access of Defender and the sensor, or for stale credentials', () => {
     const plain = build('infra', {
-      sources: DEFAULT_SOURCES.filter((s) => s.name !== 'sysmon-access'),
+      sources: DEFAULT_SOURCES.filter(
+        (s) => s.name !== 'sysmon-access' && s.name !== 'stale-credentials',
+      ),
     })
     plain.ensure(now)
     // a fresh copy with every source: the shared one above has had queries run on it
