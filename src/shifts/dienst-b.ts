@@ -231,7 +231,7 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer, op niveau 1 vier k
       id: 'b-scanner',
       title: 'Excessive NXDOMAIN from single host',
       explanation:
-        'De kwetsbaarheidsscanner draait zijn wekelijkse scan. Veel NXDOMAIN en 4625\u2019s, geen inbraak. Tuningticket bekend.',
+        'De monitoring op LNX-MON01 vraagt nog hostnamen van afgevoerde servers op. Elk uur tientallen NXDOMAIN, geen inbraak. Tuningticket bekend.',
     },
     {
       id: 'b-watchlist-admin',

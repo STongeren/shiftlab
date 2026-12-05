@@ -3,6 +3,7 @@ import { MINUTE } from '../src/engine/generator'
 import { certQuestions, deriveState, l2Hints, type JournalEntry } from '../src/engine/state'
 import { grade, gradeFields, summarize } from '../src/engine/grader'
 import { rustigeNacht } from '../src/shifts/rustige-nacht'
+import { matchesExpected } from '../src/shifts/format'
 import { buildRoster, replyPlan } from '../src/workplace/colleagues'
 import { buildWorld } from '../src/engine/generator'
 import type { ChatMessage } from '../src/workplace/model'
@@ -312,6 +313,22 @@ describe('grader', () => {
   })
 })
 
+describe('one request, two routes', () => {
+  it('a request from the customer file counts like the same request in the chat', () => {
+    const fromFile = {
+      kind: 'customer.request',
+      label: 'Verzoek aan fraudedesk: SIM-historie +31600000000',
+      detail: { msisdn: '+31600000000', kind: 'sim', incident: 10848 },
+    }
+    const block = { ...fromFile, detail: { ...fromFile.detail, kind: 'block' } }
+    const byId = (id: string) => rustigeNacht.expected.find((e) => e.id === id)!
+    expect(matchesExpected(fromFile, byId('sim-history-desk'))).toBe(true)
+    expect(matchesExpected(fromFile, byId('sim-history'))).toBe(true)
+    expect(matchesExpected(block, byId('freeze-lines'))).toBe(true)
+    expect(matchesExpected(block, byId('sim-history-desk'))).toBe(false)
+  })
+})
+
 describe('colleagues with investigation state', () => {
   const world = buildWorld('nacht-01', { employees: 60, customers: 100 })
   const roster = buildRoster(world, 'nacht-01')
@@ -352,5 +369,86 @@ describe('colleagues with investigation state', () => {
     })
     expect(plan.some((p) => /over|pak|neem/i.test(p.text))).toBe(true)
     expect(plan.every((p) => !/^- /m.test(p.text))).toBe(true)
+  })
+
+  const ask = (channel: ChatMessage['channel'], text: string, id: string): ChatMessage => ({
+    id,
+    at: START + 30 * MINUTE,
+    channel,
+    from: 'Sam',
+    me: true,
+    text,
+    action: null,
+  })
+  const tickets = {
+    state: deriveState([]),
+    hints: true,
+    lookupTicket: (id: string) =>
+      id === 'CHG-26-1188'
+        ? {
+            summary: 'Wijziging: herstart SQL Server op SQL-03',
+            transcript: 'Goedgekeurd door wachtdienst. Uitvoerder Bas Dijkstra.',
+          }
+        : null,
+  }
+
+  it('a colleague who says they will look comes back, with the ticket if one was named', () => {
+    const plan = replyPlan(
+      roster,
+      ask('noc', 'Klopt CHG-26-1188 voor de herstart op SQL-03?', 'q1'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan).toHaveLength(2)
+    expect(plan[1].delayMs).toBeGreaterThan(plan[0].delayMs)
+    expect(plan[1].text).toMatch(/CHG-26-1188 staat erin/)
+    expect(plan[1].text).toMatch(/Uitvoerder Bas Dijkstra/)
+  })
+
+  it('a change number that does not exist is said out loud', () => {
+    const plan = replyPlan(
+      roster,
+      ask('noc-change', 'Is CHG-26-9999 vannacht goedgekeurd?', 'q2'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan[1].text).toMatch(/CHG-26-9999 kan ik niet vinden/)
+  })
+
+  it('a question in #cert-oncall points to Escaleren instead of a promise', () => {
+    const plan = replyPlan(
+      roster,
+      ask('cert', 'Mag ik je iets vragen?', 'q3'),
+      START + 30 * MINUTE,
+      'Sam',
+      tickets,
+    )
+    expect(plan).toHaveLength(1)
+    expect(plan[0].text).toMatch(/Escaleren/)
+  })
+})
+
+describe('reported mail headers', () => {
+  it('Date is the moment of sending: before the first Received hop', async () => {
+    const { buildHeaders } = await import('../src/workplace/mailbox')
+    const at = Date.UTC(2026, 11, 11, 10, 32)
+    for (const internal of [false, true]) {
+      const h = buildHeaders({
+        from: internal ? 'a.b@noordkabel.example' : 'no-reply@sender.example',
+        to: ['c.d@noordkabel.example'],
+        subject: 'x',
+        at,
+        messageId: 'm@x',
+        senderIp: '203.0.113.9',
+        senderHost: 'mta.sender.example',
+        internal,
+      })
+      const received = [...h.matchAll(/^Received: .*; (.+)$/gm)].map((m) => Date.parse(m[1]))
+      const date = Date.parse(/^Date: (.+)$/m.exec(h)![1])
+      expect(received.length).toBeGreaterThan(1)
+      expect(date).toBeLessThan(Math.min(...received))
+    }
   })
 })

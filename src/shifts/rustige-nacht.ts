@@ -8,7 +8,15 @@
 // an SMS code to that line. At night the attacker is on the VPN with the
 // account, looks up customers in the CRM and swaps two customers' SIMs with an
 // override. The caller only notices that the VPN no longer takes the password.
-import { MINUTE, network, signin, util, type Employee, type Row } from '../engine/generator'
+import {
+  MINUTE,
+  crm as crmSource,
+  network,
+  signin,
+  util,
+  type Employee,
+  type Row,
+} from '../engine/generator'
 import type { ScriptCtx, Shift } from './format'
 
 const ATTACKER_LOCATION = {
@@ -34,8 +42,9 @@ function takeoverTrail(c: ScriptCtx): void {
   for (const [min, action, verification] of [
     [-399, 'ViewCustomer', 'SecurityQuestions'],
     [-398, 'SimSwap', 'SecurityQuestions'],
-  ] as const)
-    swap.emit('CrmAudit_CL', at(min), {
+  ] as const) {
+    const when = at(min)
+    swap.emit('CrmAudit_CL', when, {
       AgentId: c.cast.swapAgent,
       AgentRole: 'callcenter',
       Channel: 'phone',
@@ -47,13 +56,34 @@ function takeoverTrail(c: ScriptCtx): void {
       Override: false,
       OverrideReason: '',
       CaseId: swapCase,
-      SourceIp: `10.10.${swap.rng.int(30, 34)}.${swap.rng.int(2, 250)}`,
+      // the agent's desk of that day, the same IP as the agent's other rows
+      SourceIp: swapAgent
+        ? crmSource.deskIp(swapAgent, when)
+        : `10.10.${swap.rng.int(30, 34)}.${swap.rng.int(2, 250)}`,
+    })
+  }
+  const imsi = `20499${swap.rng.digits(10)}`
+  const oldIccid = `893199${swap.rng.digits(13)}`
+  const newIccid = `893199${swap.rng.digits(13)}`
+  // The business line is a customer record of its own in the CRM (the company's
+  // business account), so the customer file finds it like the audit rows do.
+  if (!c.world.customers.some((x) => x.msisdn === c.cast.victimMsisdn))
+    c.world.customers.push({
+      id: c.cast.bizAccount,
+      name: `Noordkabel zakelijk, gebruiker ${e.displayName}`,
+      msisdn: c.cast.victimMsisdn,
+      imsi,
+      iccid: newIccid,
+      plan: 'Zakelijk Onbeperkt',
+      portalAccount: false,
+      email: e.email,
+      city: 'Utrecht',
     })
   swap.emit('SimChange_CL', at(-397), {
     Msisdn: c.cast.victimMsisdn,
-    Imsi: `20499${swap.rng.digits(10)}`,
-    OldIccid: `893199${swap.rng.digits(13)}`,
-    NewIccid: `893199${swap.rng.digits(13)}`,
+    Imsi: imsi,
+    OldIccid: oldIccid,
+    NewIccid: newIccid,
     ChangeType: 'SimSwap',
     Channel: 'phone',
     AgentId: c.cast.swapAgent,
@@ -363,10 +393,10 @@ De klok loopt sneller dan de wandklok: op niveau 0 twee keer zo snel, op niveau 
 
   decoys: [
     {
-      id: 'nxdomain-scanner',
+      id: 'nxdomain-monitoring',
       title: 'Excessive NXDOMAIN from single host',
       explanation:
-        'De kwetsbaarheidsscanner vraagt elke nacht honderden namen op die niet bestaan. Het tuningticket TUN-118 is bekend; de exclusie zit nog niet in de regel.',
+        'De monitoring op LNX-MON01 controleert nog hostnamen van servers die al maanden weg zijn. Elk uur tientallen NXDOMAIN, rond de drempel van de regel. Het tuningticket TUN-118 is bekend; de exclusie zit nog niet in de regel.',
     },
     {
       id: 'night-admin',
@@ -728,7 +758,11 @@ NOC`,
       id: 'sim-history',
       label: 'De SIM-historie van de zakelijke lijn nakijken',
       match: { kind: 'logs.run', text: 'SimChange_CL' },
-      also: [{ kind: 'chat.fraud-request', detail: { subtype: 'sim' } }],
+      also: [
+        { kind: 'chat.fraud-request', detail: { subtype: 'sim' } },
+        // the same request from the customer file
+        { kind: 'customer.request', detail: { kind: 'sim' } },
+      ],
       incident: 'sim-overname',
       levels: ['2a'],
       weight: 3,
@@ -738,6 +772,8 @@ NOC`,
       id: 'sim-history-desk',
       label: 'De SIM-historie opvragen bij de fraudedesk',
       match: { kind: 'chat.fraud-request', detail: { subtype: 'sim' } },
+      // the customer file has the same request to the same desk
+      also: [{ kind: 'customer.request', detail: { kind: 'sim' } }],
       incident: 'sim-overname',
       levels: ['2b'],
       weight: 3,
@@ -787,6 +823,7 @@ NOC`,
       id: 'freeze-lines',
       label: 'De omgezette nummers laten bevriezen via de fraudedesk',
       match: { kind: 'chat.fraud-request', detail: { subtype: 'block' } },
+      also: [{ kind: 'customer.request', detail: { kind: 'block' } }],
       incident: 'sim-overname',
       weight: 3,
       why: 'Zolang de lijnen op de simkaart van de aanvaller staan, krijgt die de sms-codes: van de medewerker en van de twee klanten.',
@@ -998,7 +1035,7 @@ NOC`,
         },
       ],
       senior:
-        'Incident {nr:NXDOMAIN} (NXDOMAIN, scanner, TUN-118) blijft open tot de exclusie erin zit. Verder niets.',
+        'Incident {nr:NXDOMAIN} (NXDOMAIN, LNX-MON01, TUN-118) blijft open tot de exclusie erin zit. Verder niets.',
     },
     {
       field: 'handover.done',
@@ -1256,7 +1293,7 @@ NOC`,
     doubt:
       'Of de VPN-beller een ticket waard was. Een ervaren analist kijkt twee minuten in SigninLogs, ziet de 50126-rijen voor de VPN vanaf het thuisadres, op de entiteitspagina de wachtwoordwijziging van vanmiddag, en na de reset een geslaagde aanmelding vanaf hetzelfde adres. Daar blijft het bij. Een ticket is niet fout; het is wel meer dan nodig.',
     slow: [
-      'De exclusie voor de scanner in de NXDOMAIN-regel: in het echt twee tot drie weken, langs detection engineering en een change.',
+      'De exclusie voor LNX-MON01 in de NXDOMAIN-regel: in het echt twee tot drie weken, langs detection engineering en een change.',
       'Een rapport over wie er vannacht via de jump host inlogde en waarom: een dag, omdat de change-administratie en de logs uit twee werelden komen.',
     ],
   },

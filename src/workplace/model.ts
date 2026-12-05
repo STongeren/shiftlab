@@ -266,6 +266,8 @@ export interface CrmRequest {
   msisdn: string
   kind: CrmRequestKind
   done: boolean
+  /** The shift already answers this request in the chat: no second, generic reply. */
+  quiet?: boolean
 }
 
 export type EntityKind = 'account' | 'host' | 'ip'

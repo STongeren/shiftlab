@@ -257,6 +257,49 @@ function attack(c: ScriptCtx): void {
 }
 
 /**
+ * IT revoked the victim's sessions. Exchange Online honours that within
+ * minutes (continuous access evaluation), so what the attacker would still
+ * have done with the token does not happen: the later reads, the fake
+ * change, the delete from Sent. The attacker does come back, and is refused:
+ * ResultType 50173 in AADNonInteractiveUserSignInLogs, on the same SessionId.
+ */
+function revoked(c: ScriptCtx): void {
+  const victim = emp(c, c.cast.victim)
+  const replay = c.cast.replayIp
+  const fromReplay = (ip: unknown) => {
+    const v = String(ip ?? '')
+    return v === replay || v.startsWith(`${replay}:`)
+  }
+  const tries = c.ds.retract(
+    'AADNonInteractiveUserSignInLogs',
+    c.at,
+    (r) => r.UserPrincipalName === victim.upn && fromReplay(r.IPAddress),
+  )
+  c.ds.retract('OfficeActivity', c.at, (r) => r.UserId === victim.upn && fromReplay(r.ClientIP))
+  const fake = c.ds.retract('EmailEvents', c.at, (r) => r.Subject === FRAUD_SUBJECT)
+  if (fake.length) c.flag?.('fraud-prevented')
+  const owa = signin.NI_APPS.find(([a]) => a.name === 'One Outlook Web')![0]
+  for (const row of tries) {
+    const t = Number(row.TimeGenerated)
+    const ctx = c.ctx(`refused:${t}`, t)
+    ctx.emit(
+      'AADNonInteractiveUserSignInLogs',
+      t,
+      signin.nonInteractiveRow(ctx, victim, {
+        ip: replay,
+        at: t,
+        app: owa,
+        sessionId: String(row.SessionId),
+        noDevice: true,
+        userAgent: office.OWA_UA,
+        location: REPLAY_LOCATION,
+        resultType: '50173',
+      }),
+    )
+  }
+}
+
+/**
  * A working day in someone's mailbox: Outlook syncing from the office every
  * quarter of an hour, now and then a file on SharePoint. The attacker's rows
  * sit between these, not alone.
@@ -459,6 +502,10 @@ De klok loopt sneller dan de wandklok: op de rondleiding twee keer, op niveau 1 
             { table: 'EmailEvents', column: 'Subject', value: FRAUD_SUBJECT },
             { table: 'OfficeActivity', column: 'Operation', value: 'SoftDelete' },
           ],
+          prevented: {
+            flag: 'fraud-prevented',
+            text: 'De sessies waren al ingetrokken toen de aanvaller om 13:30 terugkwam. Het token werd geweigerd: ResultType 50173 in AADNonInteractiveUserSignInLogs, op dezelfde SessionId. De valse mail is nooit verstuurd.',
+          },
         },
       ],
       later: [
@@ -616,10 +663,12 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       channel: 'servicedesk',
       from: { role: 'servicedesk2' },
       unlessDone: 'warn-ap',
+      unlessFlag: 'fraud-prevented',
       text: '{apClerkName} van crediteuren vraagt of het SOC iets weet van een mail van {victimName}: Fiberwerken zou een nieuw rekeningnummer hebben. Het moet mee in de betaalrun van 16:00.',
     },
 
     // Crediteuren answers a warning, from the shared box or from the clerk who got the fake.
+    // Once the fake change is in, the answer is about that mail; before it, or when it never came, about the rule for today.
     ...(['{apClerk}', 'crediteuren@noordkabel.example'] as const).map((target, i): Inject => ({
       id: `reply-ap-${i}`,
       kind: 'reply',
@@ -627,10 +676,36 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       to: 'mail',
       request: 'send',
       target,
+      fromMin: 35,
+      unlessFlag: 'fraud-prevented',
       delayMin: 5,
       fromName: '{apClerkName}',
       text: 'Dank, net op tijd. De wijziging van Fiberwerken staat stil en gaat niet mee in de betaalrun van 16:00. Ik bel Fiberwerken zelf op het nummer uit het contract, niet op het nummer uit de mail. Het oude rekeningnummer blijft staan.',
     })),
+    ...(['{apClerk}', 'crediteuren@noordkabel.example'] as const).map((target, i): Inject => ({
+      id: `reply-ap-early-${i}`,
+      kind: 'reply',
+      atMin: 0,
+      to: 'mail',
+      request: 'send',
+      target,
+      delayMin: 5,
+      fromName: '{apClerkName}',
+      text: 'Dank voor de waarschuwing. Er ligt nu geen wijziging van Fiberwerken voor. Een nieuw rekeningnummer dat per mail binnenkomt, gaat niet mee in de betaalrun van 16:00, ook niet als het van een collega komt. Komt er iets, dan bel ik de leverancier op het nummer uit het contract en laat ik het jullie weten.',
+    })),
+    // The clerk who was warned before the fake arrived keeps the word: it comes in, and goes to the SOC.
+    {
+      id: 'ap-reports',
+      kind: 'mail',
+      atMin: 41,
+      ifDone: 'warn-ap',
+      unlessFlag: 'fraud-prevented',
+      from: { name: '{apClerkName}', upn: '{apClerk}' },
+      mailKind: 'internal',
+      subject: `FW: ${FRAUD_SUBJECT}`,
+      body: 'Zoals jullie zeiden: om 13:34 kwam deze binnen, van {victimName}. Fiberwerken zou een nieuw rekeningnummer hebben, {fraudIban}, voor factuur {invoice}. Ik voer hem niet uit en bel Fiberwerken op het nummer uit het contract. Het origineel hangt eraan.',
+      attachments: [{ name: 'Fiberwerken gewijzigd rekeningnummer.msg', size: '48 kB' }],
+    },
 
     // What IT, the NOC and the mail filter answer.
     {
@@ -642,6 +717,7 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       target: '{victim}',
       delayMin: 9,
       text: 'Sessies van {victim} ingetrokken (alle refresh tokens), wachtwoord gereset, de nieuwe gaat persoonlijk naar de medewerker. MFA-methodes nagekeken: er is geen nieuwe methode bijgekomen.',
+      effect: revoked,
     },
     {
       id: 'reply-revoke-maker',
@@ -702,6 +778,16 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       target: '{replayIp}',
       delayMin: 6,
       text: '{replayIp} geblokkeerd op de firewall. Het verkeer naar het postvak gaat rechtstreeks naar Microsoft 365, dus dit houdt de aanvaller niet uit het postvak. Dat doet IT-beheer met het intrekken van de sessies.',
+    },
+  ],
+
+  // The servicedesk calls the user who missed the mail back, when the SOC asks.
+  answers: [
+    {
+      id: 'clicker3-callback',
+      channel: 'servicedesk',
+      match: '{clicker3Name}|ingevuld|wachtwoord|getekend|quarantaine|ZAP',
+      text: 'Ik heb {clicker3Name} teruggebeld. Op de link geklikt net voor twaalven, er kwam een aanmeldpagina van Microsoft. Niets ingevuld: het voelde niet goed en de tab is dicht. Ik heb gezegd dat de mail niet terugkomt en dat het SOC ernaar kijkt.',
     },
   ],
 
@@ -1042,6 +1128,7 @@ Dit bericht is verzonden via TekenPortaal. Beantwoord dit bericht niet.`,
       {
         id: 'payment-gone',
         when: { missed: ['warn-ap'] },
+        unlessFlag: 'fraud-prevented',
         text: 'Om 16:00 gaat de betaalrun. EUR {amount} voor factuur {invoice} gaat naar {fraudIban} in plaats van naar Fiberwerken. Maandag belt Fiberwerken over een openstaande factuur; de bank haalt het geld na een weekend niet meer terug.',
       },
       {

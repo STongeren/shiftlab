@@ -43,6 +43,8 @@ export interface TableProvider {
   columns(name: string): Column[] | null
   /** Rows of a table within the query's time range and visibility. */
   rows(name: string): KRow[]
+  /** Rows of a table regardless of the time picker (still only what has arrived). */
+  allRows?(name: string): KRow[]
 }
 
 export interface EngineOptions {
@@ -221,7 +223,20 @@ export class Engine {
         return rel(columns, rows)
       }
       case 'watchlist': {
-        const all = this.loadTable('Watchlist', s.pos)
+        // Sentinel ignores the time picker for _GetWatchlist: the items count
+        // however long ago they were uploaded (Microsoft Learn, "Build queries
+        // or rules with watchlists").
+        const all =
+          this.options.tables.allRows && !this.tabularLets.has('Watchlist')
+            ? (() => {
+                const cols = this.options.tables.columns('Watchlist')
+                if (!cols) throw unresolvedTable('Watchlist', s.pos.line, s.pos.column)
+                const rows = this.options.tables.allRows!('Watchlist')
+                this.stats.rowsScanned += rows.length
+                if (!this.stats.tables.includes('Watchlist')) this.stats.tables.push('Watchlist')
+                return rel(cols, rows)
+              })()
+            : this.loadTable('Watchlist', s.pos)
         const items = all.rows.filter((r) => r.WatchlistAlias === s.alias)
         if (items.length === 0)
           throw semantic(

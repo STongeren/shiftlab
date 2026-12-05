@@ -12,8 +12,10 @@ import { auditSource, graphSource } from './sources/entra'
 import { mailSource } from './sources/mail'
 import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
-import { nonInteractiveSource, signinSource } from './sources/signin'
+import { nonInteractiveSource, privacyVpnSource, signinSource } from './sources/signin'
 import { sysmonSource } from './sources/sysmon'
+import { staleCredentialsSource } from './sources/staleCredentials'
+import { sysmonAccessSource } from './sources/sysmonAccess'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
 import { INGESTION_COLUMN, TIME_COLUMN, Table, type Row, type Value } from './types'
@@ -23,6 +25,7 @@ export const DEFAULT_SOURCES: Source[] = [
   windowsSource,
   signinSource,
   nonInteractiveSource,
+  privacyVpnSource,
   mailSource,
   networkSource,
   dnsInfraSource,
@@ -31,6 +34,8 @@ export const DEFAULT_SOURCES: Source[] = [
   sysmonSource,
   auditSource,
   graphSource,
+  sysmonAccessSource,
+  staleCredentialsSource,
 ]
 
 export interface DatasetOptions {
@@ -79,6 +84,9 @@ export class Dataset {
   private incidentCounter: number
   /** Incidents that may still receive alerts: key rule id + entity. */
   private readonly openIncidents = new Map<string, OpenIncident>()
+  /** The latest row an analyst wrote per incident number (via injectRaw). */
+  private readonly incidentChanges = new Map<number, Row>()
+  private readonly incidentsByNumber = new Map<number, OpenIncident>()
   private decoysApplied = false
   private readonly decoys: Decoy[]
   /** Source outages: rows in the window never arrive. */
@@ -153,7 +161,7 @@ export class Dataset {
                 ? {
                     IpAddress: key,
                     Owner: 'Vulnerability management',
-                    Tool: 'Nessus',
+                    Tool: 'Authenticated network scan',
                     Reason: 'Authorised scanner',
                   }
                 : { Upn: key, Role: this.world.employeeByUpn.get(key)?.role ?? '', Reason: 'Board' }
@@ -251,6 +259,15 @@ export class Dataset {
     return row
   }
 
+  /**
+   * Rows laid in ahead that do not happen after all, because the analyst got
+   * there first: a revoked token that is no longer used. Only rows after
+   * `after` (TimeGenerated) go; what already happened stays.
+   */
+  retract(table: string, after: number, match: (r: Row) => boolean): Row[] {
+    return this.table(table).remove((r) => Number(r[TIME_COLUMN]) > after && match(r))
+  }
+
   /** A source stops delivering for a while: an agent that is off, a forwarder that is down. */
   addOutage(o: Outage): void {
     this.outages.push(o)
@@ -281,7 +298,93 @@ export class Dataset {
     if (typeof row[TIME_COLUMN] !== 'number') throw new Error('injectRaw needs TimeGenerated')
     if (typeof row[INGESTION_COLUMN] !== 'number') row[INGESTION_COLUMN] = row[TIME_COLUMN]
     this.table(table).push(row)
+    // An analyst's change to an incident: alert grouping must build on it later,
+    // never write the generator's older state over it.
+    if (table === 'SecurityIncident' && typeof row.IncidentNumber === 'number') {
+      const prev = this.incidentChanges.get(row.IncidentNumber)
+      if (!prev || Number(prev.TimeGenerated) <= Number(row.TimeGenerated))
+        this.incidentChanges.set(row.IncidentNumber, row)
+      const open = this.incidentsByNumber.get(row.IncidentNumber)
+      if (open) this.afterAnalystChange(open, row)
+    }
     return row
+  }
+
+  /**
+   * The generator runs ahead of the clock: alerts of the coming hour may already
+   * be grouped into this incident. Rows it wrote for later than the analyst's
+   * change must follow that change.
+   */
+  private afterAnalystChange(open: OpenIncident, change: Row): void {
+    const t = Number(change.TimeGenerated)
+    const future = open.rows.filter((r) => r.at > t)
+    if (!future.length) return
+    if (change.Status !== 'Closed') {
+      for (const { row } of future) {
+        for (const k of [
+          'Status',
+          'Owner',
+          'Severity',
+          'Classification',
+          'ClassificationReason',
+          'ClassificationComment',
+          'Comments',
+          'Labels',
+        ])
+          row[k] = change[k]
+        row.AdditionalData = {
+          ...(row.AdditionalData as Record<string, Value>),
+          commentsCount: (change.AdditionalData as Record<string, Value> | undefined)
+            ?.commentsCount as Value,
+        }
+      }
+      return
+    }
+    // Closed: Sentinel groups into open incidents only, so the alerts after the
+    // close make a new incident. The rows already written become that incident.
+    open.closedAt = t
+    open.rows = open.rows.filter((r) => r.at <= t)
+    const had = new Set(asIds(change.AlertIds))
+    const number = this.incidentCounter++
+    const name = new Rng(`${this.seed}:regroup:${open.incidentNumber}:${t}`).uuid()
+    const created = future[0].at
+    let ids: string[] = []
+    for (const { row } of future) {
+      ids = asIds(row.AlertIds).filter((id) => !had.has(id))
+      Object.assign(row, {
+        IncidentName: name,
+        IncidentNumber: number,
+        ProviderIncidentId: String(number),
+        Status: 'New',
+        Owner: { objectId: null, email: null, assignedTo: null, userPrincipalName: null },
+        Classification: '',
+        ClassificationReason: '',
+        ClassificationComment: '',
+        Comments: [],
+        Labels: [],
+        ClosedTime: null,
+        CreatedTime: created,
+        AlertIds: ids,
+        AdditionalData: {
+          ...(row.AdditionalData as Record<string, Value>),
+          alertsCount: ids.length,
+          commentsCount: 0,
+        },
+      })
+    }
+    const fresh: OpenIncident = {
+      incidentNumber: number,
+      created,
+      closedAt: null,
+      pickedAt: null,
+      owner: null,
+      alertIds: ids,
+      base: { ...future[0].row },
+      rows: future,
+      groupKey: open.groupKey,
+    }
+    this.incidentsByNumber.set(number, fresh)
+    if (this.openIncidents.get(open.groupKey) === open) this.openIncidents.set(open.groupKey, fresh)
   }
 
   addTruth(label: TruthLabel): void {
@@ -379,11 +482,15 @@ export class Dataset {
     // five hours lands in the open incident instead of a new one.
     const groupKey = `${rule.id}|${a.compromisedEntity}`
     const open = this.openIncidents.get(groupKey)
-    if (
-      open &&
-      t - open.created < INCIDENT_GROUP_WINDOW &&
-      (open.closedAt === null || t < open.closedAt)
-    ) {
+    // Closed by the analyst counts as closed: Sentinel groups only into open
+    // incidents (re-opening closed ones is an opt-in setting), so a new alert
+    // after the close gets a new incident.
+    const mine = open ? this.incidentChanges.get(open.incidentNumber) : undefined
+    const closedAt =
+      mine?.Status === 'Closed' && Number(mine.TimeGenerated) <= t + 2000
+        ? Number(mine.TimeGenerated)
+        : (open?.closedAt ?? null)
+    if (open && t - open.created < INCIDENT_GROUP_WINDOW && (closedAt === null || t < closedAt)) {
       this.emitAlertRow(rule, a, alertId, t)
       this.groupAlert(open, alertId, a, t)
       return
@@ -439,7 +546,9 @@ export class Dataset {
       rows: [],
       pickedAt: null,
       owner: null,
+      groupKey,
     }
+    this.incidentsByNumber.set(incidentNumber, tracked)
     const first = this.inject('SecurityIncident', created, { ...incident })
     // Sentinel makes the incident out of the alert: it never shows up before its alert does
     const alertIn = alertRow[INGESTION_COLUMN] as number
@@ -656,12 +765,31 @@ export class Dataset {
     open.base.AlertIds = alertIds
     open.base.LastActivityTime = lastActivity
     open.base.AdditionalData = withCount(open.base.AdditionalData)
+    const mine = this.incidentChanges.get(open.incidentNumber)
+    if (mine && Number(mine.TimeGenerated) > at) {
+      // the analyst's later state must carry this alert too
+      mine.AlertIds = [...alertIds]
+      mine.LastActivityTime = lastActivity
+      mine.AdditionalData = withCount(mine.AdditionalData)
+    }
     const active = open.pickedAt !== null && at >= open.pickedAt
+    // Build on what the analyst did (owner, status, severity, comments), not on
+    // the state the generator last wrote.
+    const state =
+      mine && Number(mine.TimeGenerated) <= at
+        ? {
+            ...mine,
+            AdditionalData: withCount(mine.AdditionalData),
+          }
+        : {
+            ...open.base,
+            Status: active ? 'Active' : 'New',
+            Owner: active ? open.owner : open.base.Owner,
+          }
     const row = this.inject('SecurityIncident', at, {
-      ...open.base,
+      ...state,
       AlertIds: [...alertIds],
-      Status: active ? 'Active' : 'New',
-      Owner: active ? open.owner : open.base.Owner,
+      LastActivityTime: lastActivity,
       LastModifiedTime: at,
       ModifiedBy: 'Incident creation',
     })
@@ -697,6 +825,12 @@ interface OpenIncident {
   /** The incident as created; later rows are derived from it. */
   base: Row
   rows: { at: number; row: Row }[]
+  /** Rule and entity: where the next alert of the same kind would be grouped. */
+  groupKey: string
+}
+
+function asIds(v: Value | undefined): string[] {
+  return Array.isArray(v) ? v.map(String) : []
 }
 
 export { SCHEMA_BY_NAME }

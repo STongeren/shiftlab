@@ -87,6 +87,8 @@ export interface GradeInput {
   fields: Record<string, string>
   notifications: NotificationInput
   incidents: IncidentForSla[]
+  /** How the player's requests changed the world (run.flags): a payment mail that never went out. */
+  flags?: string[]
 }
 
 export interface Grade {
@@ -287,7 +289,9 @@ export function grade(input: GradeInput): Grade {
 
   // consequences
   const missed = new Set(items.filter((i) => !i.forbidden && !i.ok).map((i) => i.id))
+  const flags = new Set(input.flags ?? [])
   const consequences = consequencesFor(shift, level).filter((c) => {
+    if (c.unlessFlag && flags.has(c.unlessFlag)) return false
     if (c.when.missed && c.when.missed.some((id) => missed.has(id))) return true
     if (c.when.happened && journal.some((a) => matchesAction(a, c.when.happened!))) return true
     return false
@@ -298,6 +302,8 @@ export function grade(input: GradeInput): Grade {
     .filter((i) => on.has(i.id))
     .flatMap((i) => i.timeline)
     .sort((a, b) => a.atMin - b.atMin)
+    // a step the player prevented keeps its place, with the reason; one that happened loses the note
+    .map((a) => (a.prevented && !flags.has(a.prevented.flag) ? { ...a, prevented: undefined } : a))
   const player = journal.filter((a) => TIMELINE_KINDS.has(a.kind))
   const firstQuarter = journal.filter(
     (a) => a.at < input.shiftStart + 15 * 60_000 && a.kind !== 'window.open',

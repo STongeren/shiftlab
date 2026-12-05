@@ -194,6 +194,10 @@ interface InjectBase {
   incident?: string
   /** Skipped when the player already did this expected action: nobody asks what you already told them. */
   unlessDone?: string
+  /** Skipped when the world changed this way: no question about a mail that was never sent. */
+  unlessFlag?: string
+  /** Only when the player already did this expected action: the colleague who was warned reports back. */
+  ifDone?: string
 }
 
 export interface MailInject extends InjectBase {
@@ -228,6 +232,20 @@ export interface MailInject extends InjectBase {
       dmarc?: 'pass' | 'fail' | 'none' | 'bestguesspass'
     }
   }
+}
+
+/**
+ * A desk's own answer to a player's message in its channel, when the message
+ * matches: the servicedesk that called the user back. The first matching one
+ * wins; {cast} placeholders work in both fields.
+ */
+export interface ChatAnswer {
+  id: string
+  channel: ChannelId
+  /** A regular expression, case-insensitive, tested against the message. */
+  match: string
+  text: string
+  levels?: LevelId[]
 }
 
 export interface ChatInject extends InjectBase {
@@ -318,6 +336,14 @@ export interface ReplyInject extends InjectBase {
   text: string
   /** mail: who answers, a name; {apClerkName} works. Without it the address book decides. */
   fromName?: string
+  /** Only for a request made from this minute on; the first matching answer wins, so put it before the general one. */
+  fromMin?: number
+  /**
+   * What carrying out the request changes in the world, at the moment the
+   * answer arrives: a revoked token the attacker can no longer use. Gets the
+   * time of the answer as `at`.
+   */
+  effect?: (c: ScriptCtx) => void
 }
 
 /** What a script inject gets: the dataset and its helpers at the inject's time. */
@@ -333,6 +359,8 @@ export interface ScriptCtx {
   cast: Record<string, string>
   /** Source helpers (emitMail, emitLogon, ...) bound to the dataset at `at` or another time. */
   ctx(label: string, at?: number): HourCtx
+  /** Mark that the world changed: injects, consequences and the timeline can depend on it. */
+  flag?(name: string): void
 }
 
 /**
@@ -369,6 +397,8 @@ export interface AttackStep {
   entities: string[]
   /** Where the trace sits: table and a column=value that finds the rows. */
   evidence: { table: string; column: string; value: string | number }[]
+  /** The step did not happen when this flag is set, and the debrief says why. */
+  prevented?: { flag: string; text: string }
 }
 
 export interface Incident {
@@ -458,6 +488,8 @@ export interface Consequence {
   text: string
   /** Only on these levels. */
   levels?: LevelId[]
+  /** Not when the world changed this way: no lost payment for a mail that never went out. */
+  unlessFlag?: string
 }
 
 export interface Debrief {
@@ -493,6 +525,8 @@ export interface Shift {
   incidents: Incident[]
   decoys: Decoy[]
   injects: Inject[]
+  /** What a desk answers to a plain message about this shift, instead of "niets bijzonders". */
+  answers?: ChatAnswer[]
   expected: ExpectedAction[]
   order: OrderRule[]
   rubric: FieldRubric[]
@@ -613,9 +647,12 @@ export function validateShift(shift: Shift): string[] {
     if (e.incident && !incIds.has(e.incident))
       out.push(`verwachte handeling ${e.id} hoort bij onbekend incident ${e.incident}`)
   }
-  for (const i of shift.injects)
+  for (const i of shift.injects) {
     if (i.unlessDone && !expIds.has(i.unlessDone))
       out.push(`inject ${i.id}: unlessDone ${i.unlessDone} is geen verwachte handeling`)
+    if (i.ifDone && !expIds.has(i.ifDone))
+      out.push(`inject ${i.id}: ifDone ${i.ifDone} is geen verwachte handeling`)
+  }
   for (const o of shift.order) {
     if (!expIds.has(o.before)) out.push(`volgorde: ${o.before} is geen verwachte handeling`)
     if (!expIds.has(o.after)) out.push(`volgorde: ${o.after} is geen verwachte handeling`)

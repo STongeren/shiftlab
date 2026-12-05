@@ -37,7 +37,7 @@ import {
   type WindowId,
 } from './model'
 import type { Session } from './session'
-import { matchesExpected, type Inject, type ResolvedInject } from '../shifts'
+import { matchesExpected, type Inject, type ReplyInject, type ResolvedInject } from '../shifts'
 import { certQuestions, deriveState, type InvestigationState } from '../engine/state'
 import { startSync } from './trainer/sync'
 import { sfx } from './sfx'
@@ -83,6 +83,8 @@ export interface LogsState {
 interface PendingChat {
   due: number
   message: ChatMessage
+  /** The shift's answer to a request, whose effect on the data starts when it arrives. */
+  effect?: ReplyInject
 }
 
 interface PendingMail {
@@ -202,7 +204,12 @@ export interface WorkplaceState {
 
   // customer file
   openCustomer(msisdn: string): void
-  requestCrm(msisdn: string, kind: CrmRequestKind, incident: number | null): void
+  requestCrm(
+    msisdn: string,
+    kind: CrmRequestKind,
+    incident: number | null,
+    opts?: { quiet?: boolean },
+  ): void
 
   // ticket, notifications, handover
   setTicket(patch: Partial<Ticket>): void
@@ -302,6 +309,15 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
               e.adminAccount?.toLowerCase() === bare,
           )
         )
+      },
+      shiftAnswer: (m) => s.run?.answerFor(m.channel, m.text) ?? null,
+      lookupTicket: (id) => {
+        // what the colleague can see in the ITSM tool right now
+        const t = now()
+        const row = s.dataset
+          .rows('ServiceDesk_CL', s.dataset.rangeStart, t + 1, t)
+          .find((r) => String(r.TicketId).toUpperCase() === id.toUpperCase())
+        return row ? { summary: String(row.Summary), transcript: String(row.Transcript) } : null
       },
     })
     const a = message.action
@@ -448,6 +464,9 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
             unread[m.channel] = (unread[m.channel] ?? 0) + 1
         patch.messages = [...st.messages, ...delivered]
         patch.pendingChat = st.pendingChat.filter((p) => p.due > t)
+        // what IT or the NOC did changes the data from that moment on
+        for (const p of dueChat)
+          if (p.effect && s.run) s.run.applyEffect(s.dataset, p.effect, p.due)
         patch.unread = unread
         sfx.arrive()
         pulse('chat')
@@ -472,6 +491,11 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           if (inj.unlessDone) {
             const e = run.shift.expected.find((x) => x.id === inj.unlessDone)
             if (e && st.journal.some((a) => matchesExpected(a, e))) continue
+          }
+          if (inj.unlessFlag && run.flags.has(inj.unlessFlag)) continue
+          if (inj.ifDone) {
+            const e = run.shift.expected.find((x) => x.id === inj.ifDone)
+            if (!e || !st.journal.some((a) => matchesExpected(a, e))) continue
           }
           if (inj.kind === 'mail') newMails.push(run.mail(inj, r.at, s.roster, s.player))
           else if (inj.kind === 'chat') newMsgs.push(run.chat(inj, r.at, s.roster))
@@ -505,26 +529,30 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       const done = st.crmRequests.filter((r) => !r.done && r.due <= t)
       if (done.length) {
         patch.crmRequests = st.crmRequests.map((r) => (done.includes(r) ? { ...r, done: true } : r))
-        const msgs: ChatMessage[] = done.map((r) => ({
-          id: `crm-done-${r.id}`,
-          at: t,
-          channel: 'fraudedesk',
-          from: s.roster.fraud[0].name,
-          me: false,
-          text:
-            r.kind === 'sim'
-              ? `SIM-historie van ${r.msisdn} staat klaar in het klantdossier.`
-              : r.kind === 'block'
-                ? `${r.msisdn} is geblokkeerd voor wijzigingen. Staat genoteerd met jouw incidentnummer.`
-                : `CRM-detail van ${r.msisdn} staat klaar in het klantdossier.`,
-          action: null,
-        }))
-        patch.messages = [...(patch.messages ?? st.messages), ...msgs]
-        const unread = { ...(patch.unread ?? st.unread) }
-        if (st.activeChannel !== 'fraudedesk' || st.activeWindow !== 'chat')
-          unread.fraudedesk = (unread.fraudedesk ?? 0) + msgs.length
-        patch.unread = unread
-        sfx.arrive()
+        const msgs: ChatMessage[] = done
+          .filter((r) => !r.quiet)
+          .map((r) => ({
+            id: `crm-done-${r.id}`,
+            at: t,
+            channel: 'fraudedesk',
+            from: s.roster.fraud[0].name,
+            me: false,
+            text:
+              r.kind === 'sim'
+                ? `SIM-historie van ${r.msisdn} staat klaar in het klantdossier.`
+                : r.kind === 'block'
+                  ? `${r.msisdn} is geblokkeerd voor wijzigingen. Staat genoteerd met jouw incidentnummer.`
+                  : `CRM-detail van ${r.msisdn} staat klaar in het klantdossier.`,
+            action: null,
+          }))
+        if (msgs.length) {
+          patch.messages = [...(patch.messages ?? st.messages), ...msgs]
+          const unread = { ...(patch.unread ?? st.unread) }
+          if (st.activeChannel !== 'fraudedesk' || st.activeWindow !== 'chat')
+            unread.fraudedesk = (unread.fraudedesk ?? 0) + msgs.length
+          patch.unread = unread
+          sfx.arrive()
+        }
       }
       set(patch)
       // keep the data a little ahead of the clock, and let incident views refresh
@@ -890,7 +918,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         let scripted: ReturnType<NonNullable<Session['run']>['replyFor']> = null
         let address = internal[0]
         for (const a of internal) {
-          scripted = s.run?.replyFor('mail', 'send', a) ?? null
+          scripted = s.run?.replyFor('mail', 'send', a, now()) ?? null
           if (scripted) {
             address = a
             break
@@ -966,6 +994,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
                   : 'noc',
               action.subtype,
               action.target,
+              now(),
             )
           : null
       schedule(msg, !!reply)
@@ -991,6 +1020,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
                 text: reply.text,
                 action: null,
               },
+              effect: reply,
             },
           ],
         }))
@@ -1000,6 +1030,8 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           action.target,
           action.subtype === 'sim' ? 'sim' : action.subtype === 'block' ? 'block' : 'crm',
           action.incident,
+          // the shift's own answer already says it is done
+          { quiet: !!reply },
         )
     },
 
@@ -1135,7 +1167,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         )
       }
     },
-    requestCrm(msisdn, kind, incident) {
+    requestCrm(msisdn, kind, incident, opts) {
       const t = now()
       const r: CrmRequest = {
         id: mailId('r'),
@@ -1144,6 +1176,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         msisdn: msisdn.replace(/\s+/g, ''),
         kind,
         done: false,
+        quiet: opts?.quiet,
       }
       set((st) => ({ crmRequests: [...st.crmRequests, r] }))
       get().act(

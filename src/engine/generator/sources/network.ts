@@ -77,11 +77,14 @@ export function emitWeb(
       QueryType: o.queryType ?? 'A',
       IPAddresses: nx ? '' : ipAddr,
       Result: nx ? 'Name Error' : 'Success',
+      // the DNS response code: 0 NOERROR, 3 NXDOMAIN
+      ResultCode: nx ? 3 : 0,
       SubType: 'LookupQuery',
       EventId: 257,
       MaliciousIP: '',
       IndicatorThreatType: '',
-      Severity: '',
+      // an int in the real table, only filled for threat-intel matches
+      Severity: null,
       ThreatDescription: '',
       Confidence: '',
     })
@@ -738,11 +741,12 @@ export function emitDns(
     QueryType: queryType,
     IPAddresses: ok ? answers : '',
     Result: ok ? 'Success' : 'Name Error',
+    ResultCode: ok ? 0 : 3,
     SubType: 'LookupQuery',
     EventId: 257,
     MaliciousIP: '',
     IndicatorThreatType: '',
-    Severity: '',
+    Severity: null,
     ThreatDescription: '',
     Confidence: '',
   })

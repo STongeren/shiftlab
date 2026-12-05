@@ -350,6 +350,8 @@ export function patchIncident(
   by: Player,
 ): Row {
   const base = { ...inc.row }
+  // With the clock paused, assign and close share a millisecond. The queue and
+  // arg_max both take the row written last on a tie, so the close wins.
   const row: Row = {
     ...base,
     TimeGenerated: now,

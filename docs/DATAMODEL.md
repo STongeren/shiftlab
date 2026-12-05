@@ -58,7 +58,7 @@ Klikken op links (Safe Links). Kolommen: TimeGenerated, Timestamp, Url, ActionTy
 
 ### DnsEvents
 
-DNS-serverlog (klassieke DNS Analytics-vorm). Kolommen: TimeGenerated, Computer, ClientIP, Name, QueryType, IPAddresses, Result, SubType, EventId, MaliciousIP, IndicatorThreatType, Severity, ThreatDescription, Confidence.
+DNS-serverlog (klassieke DNS Analytics-vorm). Kolommen: TimeGenerated, Computer, ClientIP, Name, QueryType, IPAddresses, Result, ResultCode (int: 0 bij Success, 3 bij Name Error), SubType, EventId, MaliciousIP, IndicatorThreatType, Severity (int, leeg zonder threat-intel-treffer), ThreatDescription, Confidence. Typen volgens de tabelreferentie op Microsoft Learn.
 
 In de ruis: A en AAAA bij het surfen, SRV voor de DC-locator (`_ldap._tcp.<site>._sites.dc._msdcs.nk.example`, `_kerberos._tcp...`), PTR (`<ip omgekeerd>.in-addr.arpa`) van LNX-LOG01, en TXT van MX-01 (het domein zelf, `_dmarc.<domein>`, `selector1._domainkey.<domein>`). IPAddresses is leeg bij SRV, PTR en TXT.
 

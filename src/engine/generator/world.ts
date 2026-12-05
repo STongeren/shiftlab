@@ -320,8 +320,9 @@ function buildHosts(rng: Rng, employees: Employee[]): Host[] {
       site,
       cmdbPresent: true,
       edrAgent: true,
-      sysmon: role !== 'workstation',
-      securityLog: true,
+      sysmon: role !== 'workstation' && os.startsWith('Windows'),
+      // only Windows writes the Security log; Linux hosts log to Syslog
+      securityLog: os.startsWith('Windows'),
       owner: 'IT',
       deviceId: rng.hex(40),
       ...extra,

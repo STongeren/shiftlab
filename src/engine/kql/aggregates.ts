@@ -157,7 +157,9 @@ class ArgMinMax implements AggState {
       return
     }
     const c = compare(x, this.best)
-    if (c !== null && c * this.sign > 0) {
+    // On a tie the later row wins: Kusto leaves the choice open, and the row
+    // written last is what the incident queue shows for the same timestamp.
+    if (c !== null && c * this.sign >= 0) {
       this.best = x
       this.row = row
       this.values = v.slice()

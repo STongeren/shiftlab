@@ -305,6 +305,13 @@ describe('rustige nacht, level 2: the caller is the way in', () => {
     p.at(110)
     expect(p.chat('noc').some((m) => m.text.includes(`${c.attackerIp} geblokkeerd`))).toBe(true)
     expect(p.chat('fraudedesk').filter((m) => m.text.includes('teruggedraaid')).length).toBe(2)
+    // one answer per request: the shift's own reply, not also the generic one
+    for (const n of [c.cust1, c.cust2])
+      expect(
+        p
+          .chat('fraudedesk')
+          .filter((m) => m.text.includes(n) && /geblokkeerd voor wijzigingen/.test(m.text)),
+      ).toHaveLength(0)
 
     // 01:10 the night admin: the change or ticket is in ServiceDesk_CL
     p.at(130)

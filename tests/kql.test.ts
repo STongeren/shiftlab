@@ -514,6 +514,14 @@ describe('summarize', () => {
     expect(names(r)).toContain('AppDisplayName')
   })
 
+  it('arg_max takes the row read last on a tie, like the incident queue', () => {
+    // assign and close with the clock paused: two rows in the same millisecond
+    const r = run(
+      'datatable(N:long, T:long, Status:string) [1, 5, "Active", 1, 5, "Closed", 2, 4, "New"] | summarize arg_max(T, Status) by N | sort by N asc',
+    )
+    expect(r.rows.map((x) => x.Status)).toEqual(['Closed', 'New'])
+  })
+
   it('arg_min with named columns', () => {
     const r = run(
       'Signin | summarize arg_min(TimeGenerated, IPAddress) by UserPrincipalName | where UserPrincipalName == "anna@nk.example"',
@@ -1286,7 +1294,7 @@ describe('watchlists', () => {
         now,
       },
     )
-    expect(one.rows[0].Tool).toBe('Nessus')
+    expect(one.rows[0].Tool).toBe('Authenticated network scan')
   })
 
   it('an unknown alias is a semantic error that names the known ones', () => {

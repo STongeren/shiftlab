@@ -12,23 +12,30 @@ import { resolve } from './network'
 const utc = (t: number) => new Date(t).toISOString().replace('T', ' ').slice(0, 23)
 
 const TITLES: Record<number, string> = {
+  7: 'Image loaded',
+  10: 'Process accessed',
   11: 'File created',
+  12: 'Registry object added or deleted',
   13: 'Registry value set',
   22: 'Dns query',
 }
 
-/** One Sysmon record. `fields` in schema order, after RuleName and UtcTime. */
+/** One Sysmon record. `fields` in schema order, after RuleName and UtcTime.
+ * For 12 pass `eventType` (CreateKey or DeleteKey); 13 is always SetValue. */
 export function emitSysmon(
   ctx: HourCtx,
   t: number,
   host: Host,
-  eventId: 11 | 13 | 22,
+  eventId: 7 | 10 | 11 | 12 | 13 | 22,
   fields: Record<string, string | number>,
+  eventType?: 'CreateKey' | 'DeleteKey',
 ): void {
   const all: Record<string, string | number> =
     eventId === 13
       ? { RuleName: '-', EventType: 'SetValue', UtcTime: utc(t), ...fields }
-      : { RuleName: '-', UtcTime: utc(t), ...fields }
+      : eventId === 12
+        ? { RuleName: '-', EventType: eventType ?? 'CreateKey', UtcTime: utc(t), ...fields }
+        : { RuleName: '-', UtcTime: utc(t), ...fields }
   const lines = Object.entries(all)
     .map(([k, v]) => `${k}: ${v}`)
     .join('\r\n')

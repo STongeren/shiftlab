@@ -15,6 +15,38 @@ export interface ReplyContext {
   scripted?: boolean
   /** Is this one of our accounts (UPN, mail address or sAMAccountName)? */
   ourAccount?: (target: string) => boolean
+  /** A change or incident ticket as the ITSM tool has it now, or null. */
+  lookupTicket?: (id: string) => { summary: string; transcript: string } | null
+  /** The shift's own answer to a plain message in this channel, or null. */
+  shiftAnswer?: (msg: ChatMessage) => string | null
+}
+
+const TICKET_ID = /\b(?:CHG|INC)-\d{2}-\d{4}\b/gi
+
+/**
+ * The second message after "kom erop terug": the colleague looked. A ticket
+ * number in the question gets looked up; a number that is not in the tool is
+ * said out loud, because a made-up change number is a known social-engineering
+ * trick.
+ */
+function followUp(msg: ChatMessage, ctx: ReplyContext | undefined): string {
+  const ids = [...new Set((msg.text.match(TICKET_ID) ?? []).map((x) => x.toUpperCase()))]
+  if (ids.length && ctx?.lookupTicket) {
+    return ids
+      .map((id) => {
+        const t = ctx.lookupTicket!(id)
+        if (!t)
+          return `${id} kan ik niet vinden in de changekalender of bij de storingen. Waar komt dat nummer vandaan?`
+        // who approved and who does it: the first two sentences of the note
+        const first = t.transcript
+          .split(/(?<=\.)\s/)
+          .slice(0, 2)
+          .join(' ')
+        return `${id} staat erin: ${t.summary.replace(/\.$/, '')}. ${first}`
+      })
+      .join('\n')
+  }
+  return 'Niets bijzonders aan onze kant. Heb je een ticket- of changenummer, dan kijk ik gericht.'
 }
 
 const OWN_DOMAIN = '@noordkabel.example'
@@ -126,7 +158,33 @@ export function replyPlan(
   const you = playerName.split(' ')[0]
   const a = msg.action
   if (!a) {
+    // the shift knows what the desk found out: the user called back, the box checked
+    const own = msg.channel !== 'soc' && msg.channel !== 'cert' ? ctx?.shiftAnswer?.(msg) : null
+    if (own) {
+      // the desk's first colleague takes the calls in a shift, so the one who took it calls back
+      const desk = awake.includes(people[0]) ? people[0] : from
+      return [
+        {
+          delayMs: base,
+          from: desk,
+          text: rng.pick([`Zie ik, ${you}. Ik ga erachteraan.`, 'Moment, ik bel even.']),
+        },
+        { delayMs: base + rng.int(3 * MINUTE, 6 * MINUTE), from: desk, text: own },
+      ]
+    }
     const asks = msg.text.includes('?')
+    // L2 and CERT answer questions through their own route, so no empty promise
+    if (asks && (msg.channel === 'soc' || msg.channel === 'cert'))
+      return [
+        {
+          delayMs: base,
+          from,
+          text:
+            msg.channel === 'cert'
+              ? 'Voor het piket graag via Escaleren, met het incidentnummer erbij. Dan zie ik wat je al hebt.'
+              : `Zie ik, ${you}. Vraag het via Hulp vragen met het incidentnummer erbij, dan kijk ik mee in de Logs.`,
+        },
+      ]
     const texts = asks
       ? [
           'Moment, kijk ik na.',
@@ -134,7 +192,14 @@ export function replyPlan(
           `Zie ik, ${you}. Geef me een paar minuten.`,
         ]
       : ['Ok.', 'Gezien.', 'Dank, noteer ik.', 'Top.', `Ok ${you}.`]
-    return [{ delayMs: base, from, text: rng.pick(texts) }]
+    const first = { delayMs: base, from, text: rng.pick(texts) }
+    // a promise to come back is kept
+    if (asks)
+      return [
+        first,
+        { delayMs: base + rng.int(2 * MINUTE, 5 * MINUTE), from, text: followUp(msg, ctx) },
+      ]
+    return [first]
   }
   const inc = a.incident ? `incident ${a.incident}` : 'je melding'
   switch (a.kind) {
@@ -262,11 +327,12 @@ Geen haast met mooie zinnen, feiten zijn genoeg.`,
         {
           delayMs: rng.int(MINUTE, 4 * MINUTE),
           from: d,
+          // without an incident IT still acts on the SOC's word, and logs it on its own ticket
           text: a.incident
             ? `${what} voor ${a.target}: opgepakt door IT-beheer, gelogd onder ${inc}.`
-            : `${what} voor ${a.target}: graag het incidentnummer erbij, dan zet ik het door naar IT-beheer.`,
+            : `${what} voor ${a.target}: opgepakt door IT-beheer. Er hangt nog geen incident aan, dus ik log het op een servicedeskticket; zet het incidentnummer in je ticket zodra je er een hebt.`,
         },
-        ...(a.incident && !ctx?.scripted
+        ...(!ctx?.scripted
           ? [
               {
                 delayMs: rng.int(6 * MINUTE, 15 * MINUTE),
@@ -435,7 +501,7 @@ export function ambientChat(
       h(-0.4),
       'soc',
       roster.l2,
-      'Ik ben er nog even. Vanaf middernacht L2 op afroep: tag me in #soc als het moet.',
+      'Ik ben er nog even. Vanaf middernacht op afroep: tag me in #soc als je een tweede paar ogen nodig hebt.',
     )
     add(h(-1.5), 'noc', roster.noc[1], 'Backbone rustig, geen open storingen bij de overdracht.')
     if (rng.chance(0.6))

@@ -40,13 +40,25 @@ export const VERIFICATION: Record<string, readonly [string, number][]> = {
   portal: [['PortalLogin', 100]],
 }
 
-export function agentIp(ctx: HourCtx, a: Agent): string {
-  const r = ctx.rng
+/**
+ * The workstation an agent sits at on a given day. Fixed for the day: an analyst
+ * who sees the same agent on two IPs a minute apart would rightly suspect a
+ * shared login. Call-centre agents flex-desk, so the desk changes per day.
+ */
+export function deskIp(a: Agent, atMs: number): string {
+  const day = Math.floor(atMs / 86_400_000)
+  let h = 2166136261
+  for (const ch of `${a.id}:${day}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  const n = h >>> 0
   if (a.channel === 'store')
-    return `10.40.${100 + Number(a.storeId!.slice(3)) - 100}.${r.int(10, 30)}`
-  if (a.channel === 'dealer') return `10.41.${Number(a.dealerId!.slice(3)) - 200}.${r.int(10, 60)}`
+    return `10.40.${100 + Number(a.storeId!.slice(3)) - 100}.${10 + (n % 21)}`
+  if (a.channel === 'dealer') return `10.41.${Number(a.dealerId!.slice(3)) - 200}.${10 + (n % 51)}`
   if (a.channel === 'portal') return '10.20.7.14'
-  return `10.10.${r.int(30, 34)}.${r.int(2, 250)}`
+  return `10.10.${30 + (n % 5)}.${2 + ((n >>> 8) % 249)}`
+}
+
+export function agentIp(ctx: HourCtx, a: Agent): string {
+  return deskIp(a, ctx.hourStart)
 }
 
 export interface CrmOptions {
