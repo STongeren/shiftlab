@@ -440,6 +440,32 @@ describe('telco tables', () => {
   }, 60_000)
 })
 
+describe('the fat-finger decoy fits the hour', () => {
+  const decoy = (shiftStart: number) => {
+    const ds = new Dataset({ seed: 'fat', shiftStart, ...small })
+    ds.ensure(shiftStart + 3 * HOUR)
+    const label = ds.truth.find((t) => t.id === 'decoy:fat-finger')!
+    const upn = String(label.pointers[0].value)
+    return { label, e: ds.world.employeeByUpn.get(upn)! }
+  }
+
+  it('at night it is someone on the night shift, with a password changed that night', () => {
+    // Tuesday 23:00 Amsterdam
+    const { label, e } = decoy(Date.UTC(2026, 11, 8, 22, 0, 0))
+    expect(e.role).toBe('NOC-operator')
+    expect(e.lastPasswordChange).toBeLessThan(label.at!)
+    expect(label.at! - e.lastPasswordChange).toBeLessThanOrEqual(4 * HOUR)
+    expect(label.explanation).toMatch(/nachtdienst/)
+  })
+
+  it('in the day it is an office worker who changed the password this morning', () => {
+    const { label, e } = decoy(SHIFT)
+    expect(e.lastPasswordChange).toBeLessThan(label.at!)
+    expect(label.at! - e.lastPasswordChange).toBeLessThan(12 * HOUR)
+    expect(label.explanation).toMatch(/vanochtend/)
+  })
+})
+
 describe('rules, decoys and truth', () => {
   it('places six decoys, fires the scanner rule with a noise label, and closes old incidents', () => {
     const ds = build('truth', { fullHistoryHours: 24, thinHistoryDays: 1, density: 0.6 })

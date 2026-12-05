@@ -202,7 +202,12 @@ export interface WorkplaceState {
 
   // customer file
   openCustomer(msisdn: string): void
-  requestCrm(msisdn: string, kind: CrmRequestKind, incident: number | null): void
+  requestCrm(
+    msisdn: string,
+    kind: CrmRequestKind,
+    incident: number | null,
+    opts?: { quiet?: boolean },
+  ): void
 
   // ticket, notifications, handover
   setTicket(patch: Partial<Ticket>): void
@@ -513,26 +518,30 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
       const done = st.crmRequests.filter((r) => !r.done && r.due <= t)
       if (done.length) {
         patch.crmRequests = st.crmRequests.map((r) => (done.includes(r) ? { ...r, done: true } : r))
-        const msgs: ChatMessage[] = done.map((r) => ({
-          id: `crm-done-${r.id}`,
-          at: t,
-          channel: 'fraudedesk',
-          from: s.roster.fraud[0].name,
-          me: false,
-          text:
-            r.kind === 'sim'
-              ? `SIM-historie van ${r.msisdn} staat klaar in het klantdossier.`
-              : r.kind === 'block'
-                ? `${r.msisdn} is geblokkeerd voor wijzigingen. Staat genoteerd met jouw incidentnummer.`
-                : `CRM-detail van ${r.msisdn} staat klaar in het klantdossier.`,
-          action: null,
-        }))
-        patch.messages = [...(patch.messages ?? st.messages), ...msgs]
-        const unread = { ...(patch.unread ?? st.unread) }
-        if (st.activeChannel !== 'fraudedesk' || st.activeWindow !== 'chat')
-          unread.fraudedesk = (unread.fraudedesk ?? 0) + msgs.length
-        patch.unread = unread
-        sfx.arrive()
+        const msgs: ChatMessage[] = done
+          .filter((r) => !r.quiet)
+          .map((r) => ({
+            id: `crm-done-${r.id}`,
+            at: t,
+            channel: 'fraudedesk',
+            from: s.roster.fraud[0].name,
+            me: false,
+            text:
+              r.kind === 'sim'
+                ? `SIM-historie van ${r.msisdn} staat klaar in het klantdossier.`
+                : r.kind === 'block'
+                  ? `${r.msisdn} is geblokkeerd voor wijzigingen. Staat genoteerd met jouw incidentnummer.`
+                  : `CRM-detail van ${r.msisdn} staat klaar in het klantdossier.`,
+            action: null,
+          }))
+        if (msgs.length) {
+          patch.messages = [...(patch.messages ?? st.messages), ...msgs]
+          const unread = { ...(patch.unread ?? st.unread) }
+          if (st.activeChannel !== 'fraudedesk' || st.activeWindow !== 'chat')
+            unread.fraudedesk = (unread.fraudedesk ?? 0) + msgs.length
+          patch.unread = unread
+          sfx.arrive()
+        }
       }
       set(patch)
       // keep the data a little ahead of the clock, and let incident views refresh
@@ -1008,6 +1017,8 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
           action.target,
           action.subtype === 'sim' ? 'sim' : action.subtype === 'block' ? 'block' : 'crm',
           action.incident,
+          // the shift's own answer already says it is done
+          { quiet: !!reply },
         )
     },
 
@@ -1143,7 +1154,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         )
       }
     },
-    requestCrm(msisdn, kind, incident) {
+    requestCrm(msisdn, kind, incident, opts) {
       const t = now()
       const r: CrmRequest = {
         id: mailId('r'),
@@ -1152,6 +1163,7 @@ export const useWorkplace = create<WorkplaceState>()((set, get) => {
         msisdn: msisdn.replace(/\s+/g, ''),
         kind,
         done: false,
+        quiet: opts?.quiet,
       }
       set((st) => ({ crmRequests: [...st.crmRequests, r] }))
       get().act(

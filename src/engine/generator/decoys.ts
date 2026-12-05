@@ -216,8 +216,27 @@ export const scannerRun: Decoy = {
 export const fatFinger: Decoy = {
   id: 'fat-finger',
   apply(ds, rng) {
-    const e = rng.pick(ds.world.employees.filter((x) => x.site !== 'Thuis' && !x.isAdmin))
+    let e = rng.pick(ds.world.employees.filter((x) => x.site !== 'Thuis' && !x.isAdmin))
     const t = inShift(ds, rng)
+    // At night an office worker typing a password at the office is not noise, it
+    // is a question. Then it is someone who works nights: the NOC.
+    const { hour } = localParts(t)
+    const night = hour < 7 || hour >= 19
+    if (night) {
+      const nightPool = ds.world.employees.filter(
+        (x) =>
+          x.role === 'NOC-operator' &&
+          x.site !== 'Thuis' &&
+          !x.isAdmin &&
+          ds.world.hostByName.has(x.deviceName),
+      )
+      if (nightPool.length) e = rng.fork('night').pick(nightPool)
+    }
+    // the password change the story is about: this morning, or at the start of the night shift
+    const changed = night
+      ? t - rng.fork('changed').int(2 * 60, 4 * 60) * MINUTE
+      : t - Math.max(30, (hour - 8) * 60) * MINUTE
+    e.lastPasswordChange = changed
     const ctx = ds.ctx(t, 'decoy:fat-finger')
     const ip = ds.world.ip.egress[e.site]
     for (let k = 0; k < 6; k++)
@@ -271,7 +290,9 @@ export const fatFinger: Decoy = {
       id: 'decoy:fat-finger',
       kind: 'decoy',
       title: `Zes mislukte aanmeldingen en een lockout voor ${e.upn}`,
-      explanation: `${e.displayName} (${e.department}) wijzigde vanochtend het wachtwoord en typte het oude er nog zes keer in, vanaf het kantoor-IP van ${e.site}. Lockout op DC-01, veertien minuten later ontgrendeld en succesvol met MFA. Zelfde IP, zelfde apparaat, kantooruren. Geen incident.`,
+      explanation: night
+        ? `${e.displayName} (${e.role}, nachtdienst) wijzigde aan het begin van de dienst het wachtwoord en typte het oude er nog zes keer in, vanaf het kantoor-IP van ${e.site}. Lockout op DC-01, veertien minuten later ontgrendeld en succesvol met MFA. Zelfde IP, zelfde apparaat, de eigen dienst, en het wachtwoord staat op de entiteitspagina als vannacht gewijzigd. Geen incident.`
+        : `${e.displayName} (${e.department}) wijzigde vanochtend het wachtwoord en typte het oude er nog zes keer in, vanaf het kantoor-IP van ${e.site}. Lockout op DC-01, veertien minuten later ontgrendeld en succesvol met MFA. Zelfde IP, zelfde apparaat, kantooruren, en het wachtwoord staat op de entiteitspagina als vanochtend gewijzigd. Geen incident.`,
       pointers: [{ table: 'SigninLogs', column: 'UserPrincipalName', value: e.upn }],
       at: t,
     }

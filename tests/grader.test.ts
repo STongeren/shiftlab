@@ -3,6 +3,7 @@ import { MINUTE } from '../src/engine/generator'
 import { certQuestions, deriveState, l2Hints, type JournalEntry } from '../src/engine/state'
 import { grade, gradeFields, summarize } from '../src/engine/grader'
 import { rustigeNacht } from '../src/shifts/rustige-nacht'
+import { matchesExpected } from '../src/shifts/format'
 import { buildRoster, replyPlan } from '../src/workplace/colleagues'
 import { buildWorld } from '../src/engine/generator'
 import type { ChatMessage } from '../src/workplace/model'
@@ -309,6 +310,22 @@ describe('grader', () => {
     expect(s.missed).toContain('handover')
     expect(s.total).toBe(g.total)
     expect(s.resolution).toBe('')
+  })
+})
+
+describe('one request, two routes', () => {
+  it('a request from the customer file counts like the same request in the chat', () => {
+    const fromFile = {
+      kind: 'customer.request',
+      label: 'Verzoek aan fraudedesk: SIM-historie +31600000000',
+      detail: { msisdn: '+31600000000', kind: 'sim', incident: 10848 },
+    }
+    const block = { ...fromFile, detail: { ...fromFile.detail, kind: 'block' } }
+    const byId = (id: string) => rustigeNacht.expected.find((e) => e.id === id)!
+    expect(matchesExpected(fromFile, byId('sim-history-desk'))).toBe(true)
+    expect(matchesExpected(fromFile, byId('sim-history'))).toBe(true)
+    expect(matchesExpected(block, byId('freeze-lines'))).toBe(true)
+    expect(matchesExpected(block, byId('sim-history-desk'))).toBe(false)
   })
 })
 
