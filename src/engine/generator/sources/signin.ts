@@ -244,9 +244,16 @@ export function stableId(label: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
-/** The session a person's devices hold on a given day: the interactive sign-in starts it, refreshes reuse it. */
+/** Where one working day ends and the next starts: 04:00 UTC, 05:00 or 06:00 in Amsterdam, the quietest hour. */
+const DAY_TURN = 4 * 3_600_000
+
+/**
+ * The session a person's devices hold on a given working day: the interactive
+ * sign-in starts it, refreshes reuse it. The day turns in the early morning, not
+ * at midnight UTC, so a night of work keeps one session.
+ */
 export function daySession(e: Employee, ms: number): string {
-  return stableId(`session:${e.upn}:${Math.floor(ms / 86_400_000)}`)
+  return stableId(`session:${e.upn}:${Math.floor((ms - DAY_TURN) / 86_400_000)}`)
 }
 
 const NL_CITIES: Record<string, [string, number, number]> = {
@@ -254,6 +261,11 @@ const NL_CITIES: Record<string, [string, number, number]> = {
   Groningen: ['Groningen', 53.2194, 6.5665],
   Rotterdam: ['Rotterdam', 51.9225, 4.4792],
   Thuis: ['Amersfoort', 52.1561, 5.3878],
+}
+
+/** An office egress address: the named location "Kantoren Noordkabel". Home lines share the range, not the addresses. */
+function isOfficeIp(world: HourCtx['world'], ip: string): boolean {
+  return Object.values(world.ip.egress).includes(ip)
 }
 
 export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
@@ -447,7 +459,7 @@ export function signinRow(ctx: HourCtx, e: Employee, o: SigninOptions): Row {
       o.networkType === null
         ? []
         : o.networkType === 'trustedNamedLocation' ||
-            (o.networkType === undefined && o.ip.startsWith('198.51.100.1'))
+            (o.networkType === undefined && isOfficeIp(ctx.world, o.ip))
           ? [
               { networkType: 'trustedNamedLocation', networkNames: ['Kantoren Noordkabel'] },
               {
@@ -680,7 +692,7 @@ export function nonInteractiveRow(ctx: HourCtx, e: Employee, o: NonInteractiveOp
   const managed = !o.noDevice && !mobile && !web
   const stepTime = new Date(o.at).toISOString()
   const reason = NI_RESULT[resultType] ?? ''
-  const trusted = !o.noDevice && o.ip.startsWith('198.51.100.1')
+  const trusted = !o.noDevice && isOfficeIp(ctx.world, o.ip)
   return {
     Id: r.uuid(),
     CorrelationId: o.correlationId ?? r.uuid(),

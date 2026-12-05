@@ -1,5 +1,5 @@
 // Small shared pieces: paged grid, key/value list, severity mark, time cells.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { duration, localClock, localShort, utcIso } from '../engine/clock'
 import { Icon } from './icons'
 
@@ -38,7 +38,7 @@ export function Left({ ms, late, words }: { ms: number; late?: boolean; words?: 
       className="tnum"
       title={over ? 'over de SLA' : 'tot de SLA'}
       style={{
-        color: over || late ? 'var(--high)' : ms < 10 * 60_000 ? 'var(--medium)' : undefined,
+        color: over || late ? 'var(--high-text)' : ms < 10 * 60_000 ? 'var(--medium)' : undefined,
       }}
     >
       {over ? (words ? `${duration(-ms)} te laat` : duration(ms)) : duration(ms)}
@@ -85,12 +85,19 @@ interface GridProps<T> {
   defaultSort?: { key: string; dir: 1 | -1 }
 }
 
-/** A grid that never scrolls: it shows one page and a pager, like the portal's grids. */
+/** Rows that fit a grid body of this height: header row off, whole 30 px rows only. */
+function rowsThatFit(bodyHeight: number, headHeight: number, rowHeight = 30): number {
+  return Math.floor((bodyHeight - headHeight) / rowHeight)
+}
+
+/** A grid that never scrolls: it shows one page and a pager, like the portal's grids.
+ * The page size the caller asks for is a ceiling: the grid measures its own body and
+ * never shows a row it would have to cut off (1280x720 and other short screens). */
 export function Grid<T>({
   rows,
   columns,
   rowKey,
-  pageSize = 14,
+  pageSize: askedPageSize = 14,
   page: pageProp,
   onPage,
   onRow,
@@ -104,6 +111,22 @@ export function Grid<T>({
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(defaultSort ?? null)
   const page = pageProp ?? pageState
   const setPage = onPage ?? setPageState
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState(0)
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const measure = () => {
+      const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 30
+      setFit(el.clientHeight > 0 ? rowsThatFit(el.clientHeight, head) : 0)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const pageSize = fit > 0 ? Math.max(3, Math.min(askedPageSize, fit)) : askedPageSize
   const sorted = useMemo(() => {
     if (!sort) return rows
     const col = columns.find((c) => c.key === sort.key)
@@ -116,7 +139,7 @@ export function Grid<T>({
   const slice = sorted.slice(p * pageSize, (p + 1) * pageSize)
   return (
     <div className="grid">
-      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div ref={bodyRef} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <table>
           <colgroup>
             {columns.map((c) => (
@@ -216,9 +239,9 @@ export function Pane({
   )
 }
 
-export function Tile({ value, label }: { value: ReactNode; label: string }) {
+export function Tile({ value, label, main }: { value: ReactNode; label: string; main?: boolean }) {
   return (
-    <div className="tile">
+    <div className={main ? 'tile main' : 'tile'}>
       <div className="v">{value}</div>
       <div className="l">{label}</div>
     </div>

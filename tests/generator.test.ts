@@ -12,6 +12,7 @@ import { localParts } from '../src/engine/generator/time'
 import { runQuery } from '../src/engine/kql'
 import { KQL_CHEATSHEET } from '../src/workplace/kqlCheatsheet'
 import { LOGON_TYPE_NAME } from '../src/engine/generator/sources/windows'
+import { daySession } from '../src/engine/generator/sources/signin'
 
 // Tuesday 2026-12-08 07:00 Amsterdam.
 const SHIFT = Date.UTC(2026, 11, 8, 6, 0, 0)
@@ -89,6 +90,34 @@ describe('schema discipline', () => {
     expect(all.length).toBeGreaterThan(0)
     expect(early.length).toBeLessThan(all.length)
   }, 60_000)
+})
+
+describe('Entra sign-in details', () => {
+  it('only the office egress addresses are the trusted named location, home lines in the same range are not', () => {
+    const ds = build('named-location', { thinHistoryDays: 0 })
+    ds.ensure(SHIFT + HOUR)
+    const egress = new Set(Object.values(ds.world.ip.egress))
+    let trusted = 0
+    for (const table of ['SigninLogs', 'AADNonInteractiveUserSignInLogs'])
+      for (const r of ds.table(table).rows) {
+        const named = String(r.NetworkLocationDetails).includes('trustedNamedLocation')
+        if (named) trusted++
+        if (named) expect(egress.has(String(r.IPAddress)), String(r.IPAddress)).toBe(true)
+      }
+    expect(trusted).toBeGreaterThan(0)
+  })
+
+  it('a night of work keeps one Entra session across midnight UTC', () => {
+    const e = build('session-day').world.employees[0]
+    // Tuesday 23:30 and Wednesday 01:30 Amsterdam: one night shift
+    expect(daySession(e, Date.UTC(2026, 11, 8, 22, 30))).toBe(
+      daySession(e, Date.UTC(2026, 11, 9, 0, 30)),
+    )
+    // the next working day is another session
+    expect(daySession(e, Date.UTC(2026, 11, 9, 8, 0))).not.toBe(
+      daySession(e, Date.UTC(2026, 11, 9, 0, 30)),
+    )
+  })
 })
 
 describe('volumes follow the clock', () => {

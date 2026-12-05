@@ -64,6 +64,12 @@ npm run leaks
 npx tsx scripts/union-timing.ts
 ```
 
+Play every shift on every level over eight seeds, with a careful and a hasty bot, and print each grade:
+
+```
+SCORES=1 SWEEP=8 npx vitest run tests/playthrough- --silent=false
+```
+
 ## Docs
 
 | File                    | What                                                             |

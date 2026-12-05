@@ -300,6 +300,7 @@ export function Workplace() {
             <button
               key={t}
               className={`wp-tab${t === active ? ' active' : ''}`}
+              title={WINDOW_TITLES[t]}
               onClick={() => open(t)}
             >
               <span>{WINDOW_TITLES[t]}</span>

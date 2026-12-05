@@ -8,6 +8,8 @@
 // The sweep is where cast collisions, a victim without a mailbox or an
 // incident that falls outside the shift show up.
 
+import { expect } from 'vitest'
+
 export function sweepSize(): number {
   const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
   const n = Number(env?.SWEEP ?? 0)
@@ -33,4 +35,17 @@ export function runs<L extends string>(
   const out: [L, string][] = []
   for (const l of levels) for (const s of seeds(prefix, [])) out.push([l, s])
   return out
+}
+
+/** With SCORES=1 in the environment, print the grade of each playthrough:
+ *
+ *   SCORES=1 SWEEP=8 npx vitest run tests/playthrough- --silent=false | grep "^SCORE"
+ *
+ * One line per bot run, so the spread over seeds is visible, not only the
+ * bound the test checks. */
+export function noteScore(total: number): void {
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+  if (!env?.SCORES) return
+  const name = (expect.getState().currentTestName ?? '?').replace(/\s+/g, ' ')
+  console.log(`SCORE\t${total}\t${name}`)
 }

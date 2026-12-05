@@ -221,3 +221,37 @@ Een derde dienst, vrijdag 13:00 tot 17:00, op niveau 1, 2a en 2b. Een postvak va
 - **Een nieuwe dienst zonder afsluiten** liet de klok van de vorige dienst doorlopen, die bleef de werkplek bijwerken met de oude tijd, en de trainerkoppeling bleef open. Nu ruimt elke start de vorige op.
 - **De wachtrij-cache** hing aan de lengte van de incidenttabel en de tijd, niet aan de dienst. Een volgende dienst met toevallig evenveel incidentrijen op hetzelfde moment kon de wachtrij van de vorige tonen. Nu per dataset.
 - **Lekken.** `npm run leaks` start vier diensten na elkaar, half via afsluiten en half direct, speelt elk een uur, en controleert met een geforceerde GC dat alle oude sessies vrij zijn: 0 van 4 nog bereikbaar. In de browser: na elke wissel 0 intervallen en 0 kanalen open, en in een dienst precies twee (klok en trainer) en één kanaal. Een hele nacht op 6x in stappen van twee minuten: de heap blijft tussen 280 en 294 MB.
+
+### Review, toegankelijkheid en 1280x720 (v0.1.13)
+
+Een code review over alles sinds v0.1.5 vond zeven echte fouten. Alle zeven zijn opgelost, elk met een test.
+
+- **Vertrouwde locatie.** Een niet-interactieve aanmelding vanaf elk adres dat met 198.51.100.1 begon (ook .100 tot .199) telde als kantoor. Nu alleen de echte uitgangsadressen van de kantoren, voor interactief en niet-interactief.
+- **Een werkdag brak om middernacht UTC.** Om 01:00 Amsterdam kreeg de laptop een nieuwe sessie, midden in de nachtdienst. Nu wisselt de dagsessie om 04:00 UTC, buiten elke dienst.
+- **IT-beheer kende de beheer- en serviceaccounts niet.** Een verzoek voor adm-... of svc-... kreeg "geen account van ons". Nu wel.
+- **`where * has "x" and ...`** gaf een parsefout, en `has` zocht als `contains`. Nu is `*` een gewone kolomverwijzing, dus `and`, `or` en `!has` werken, en `has` zoekt op hele termen zoals in Sentinel.
+- **NK-013:** de query in de regel en de evaluatie in de engine zagen niet dezelfde regels. Nu vindt de query het postvak van elke NK-013-alert, ook bij verplaatsen naar Archief en bij woorden in onderwerp of tekst.
+- **Correctie op v0.1.12:** `where * has` werkt dus niet meer "net als search", maar als `has` op elke tekstkolom.
+
+Toegankelijkheid, gemeten in de browser in beide kleurthema's:
+
+- Contrast: `--faint` haalde op een paneel 4,2:1 en haalt nu minstens 5,1:1. Rode tekst heeft een eigen lichtere tint, ook minstens 5,1:1. Geen tekst meer onder WCAG AA in de werkplek, de mail, het chatpaneel, de debrief en het startscherm.
+- Focusring: de query-editor kreeg er een. De nieuwe knoppen en keuzelijsten tonen de ring bij Tab (zelf doorgelopen).
+- Namen voor schermlezers: elk invoerveld zonder zichtbaar label kreeg een `aria-label` (chat, mail, logs, klantdossier, kennisbank, watchlists, incidenten).
+- De 19 tussenkopjes zijn echte koppen (`h3`) en staan nu in gewone hoofdletters.
+- `lang="nl"` op de pagina en een eigen favicon: geen 404 meer bij de start.
+
+Op 1280x720, elk venster open en gemeten:
+
+- **De watchlist sneed de laatste rij af,** ook op 1440x900. Elk raster rekende met een vaste schatting van de ruimte. Nu meet het raster zijn eigen hoogte en toont het alleen rijen die helemaal passen; de schatting is een bovengrens.
+- **Het ticket liep zijwaarts uit het venster** door de lange incidentnaam in de keuzelijst. Nu krimpt die kolom. Op schermen lager dan 760 px zijn twee tekstvakken een regel korter, zodat het formulier zonder scrollen past.
+- **De tabbladen liepen uit beeld** met alle vensters open. Nu krimpen ze met een afgekorte naam (de hele naam bij hover); het actieve tabblad blijft heel.
+- Wat op 720 scrolt en dat mag: de lijst artikelen in de kennisbank en de tijdlijn in de debrief.
+
+Unslop, vier schermen nagelopen tegen de twintig punten:
+
+- De blauwe gloed achter het startscherm is weg.
+- In de debrief is het totaal nu het grootste getal, met een rand in de accentkleur.
+- "Decoys" heet nu "Ruis die verdacht oogt".
+- Het chatpaneel en de nieuwe mail hadden geen bevinding.
+- De beelden 27 (start) en 32 (debrief, Gevolgen) zijn opnieuw gemaakt; de andere beelden van blok F kloppen nog.

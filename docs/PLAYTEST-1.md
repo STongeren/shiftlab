@@ -46,6 +46,38 @@ De nakijker levert vier cijfers plus de velden. Noteer per speler:
 De vier cijfers en de tijden zijn de harde nulmeting. De drie ja/deels/nee-regels
 vatten de onderzoeksvraag samen: triage, escalatie, overdracht.
 
+## Tweede ronde: Vrijdagmiddag
+
+Als er na dienst B tijd en spelers over zijn, of in een tweede sessie. Vrijdagmiddag
+meet iets wat dienst B niet meet: een aanval die via een mail binnenkomt, een
+geldschade met een deadline, en een collega met een eigen postvakregel die op de
+aanval lijkt.
+
+- Niveau **2a**. Alleen daar zitten de eigen regel van de collega en de
+  campagne in de mailtabellen; op niveau 1 meet je de helft. L1-spelers krijgen
+  niveau 1 en tellen apart.
+- Seeds **vrijdag-02** tot en met **vrijdag-04**, een per speler. Niet
+  vrijdag-01: die staat in de README-beelden.
+- Klok 6x: vier uur dienst in ongeveer 40 minuten, met debrief 75 minuten.
+
+Naast de tabel hierboven noteer je per speler deze rubriekpunten (de punten
+tussen haakjes):
+
+| Rubriekpunt | Bron | Waarde |
+| --- | --- | --- |
+| Crediteuren gewaarschuwd (`warn-ap`, 3) | handelingen-tab, tijdstip | voor 16:00 / te laat / niet |
+| Sessies ingetrokken en wachtwoord gereset (`revoke`, 3) | handelingen-tab | ja / nee |
+| Regel en aanmelding vastgelegd voor IT de regel weghaalt (`bookmark` voor `remove-rule`) | volgorde in de debrief | ja / nee |
+| Escalatie naar CERT na de aanmelding via de proxy (`check-signin` voor `escalate-cert`) | volgorde in de debrief | ja / nee |
+| Niet als vals alarm of goedaardig gesloten (`no-close-bec-fp`, `no-close-bec-bp`, 3 elk) | handelingen-tab | goed / fout |
+| Eigen regel van de collega gesloten als Benign Positive (`dismiss-own-rule`, 2) | handelingen-tab | ja / nee |
+| Collega met de eigen regel niet uit de dienst gezet (`no-revoke-maker`, 1) | handelingen-tab | goed / fout |
+| Meldingen | tegel | 10 als er niets is ingediend: deze middag is er geen meldplicht |
+
+De eerste rij is de belangrijkste: om 16:00 gaat de betaalrun, en alleen
+crediteuren kan de betaling nog tegenhouden. De laatste twee rijen meten of een
+speler het verschil ziet tussen een aanval en een collega die hetzelfde doet.
+
 ## Observeren, niet helpen
 
 Schrijf mee in het trainerpaneel (observatienotitie, los van de score). Let op:

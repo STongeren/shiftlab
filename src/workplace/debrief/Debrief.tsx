@@ -91,7 +91,7 @@ export function Debrief() {
         </button>
       </div>
       <div className="tiles">
-        <Tile value={`${g.total}`} label="van 100" />
+        <Tile main value={`${g.total}`} label="totaal, van 100" />
         <Tile value={`${g.correctness.score}`} label="juistheid, van 50" />
         <Tile value={`${g.order.score}`} label="volgorde, van 30" />
         <Tile value={`${g.speed.score}`} label="snelheid (SLA), van 10" />
@@ -147,7 +147,7 @@ export function Debrief() {
                   ))}
                 </div>
               )}
-              <div className="pane-sub">Decoys</div>
+              <h3 className="pane-sub">Ruis die verdacht oogt</h3>
               {g.decoys.map((d) => (
                 <div key={d.id} className="tl-row">
                   <span className="tnum faint">ruis</span>
@@ -162,7 +162,7 @@ export function Debrief() {
           <section className="pane">
             <div className="pane-h">Wat jij deed</div>
             <div className="pane-b scroll">
-              <div className="pane-sub">Het eerste kwartier</div>
+              <h3 className="pane-sub">Het eerste kwartier</h3>
               <div className="muted" style={{ marginBottom: 6 }}>
                 {run.shift.debrief.firstQuarter}
               </div>
@@ -175,7 +175,7 @@ export function Debrief() {
                   <div>{a.label}</div>
                 </div>
               ))}
-              <div className="pane-sub">De rest van de dienst</div>
+              <h3 className="pane-sub">De rest van de dienst</h3>
               {g.player
                 .filter((a) => a.at >= start + 15 * MINUTE)
                 .map((a) => (
@@ -227,7 +227,7 @@ export function Debrief() {
                   </div>
                 </div>
               ))}
-              <div className="pane-sub">Snelheid {g.speed.score} van 10</div>
+              <h3 className="pane-sub">Snelheid {g.speed.score} van 10</h3>
               <div className="muted">{g.speed.note}</div>
               {g.speed.items.map((s) => (
                 <div key={s.incident} className={`exp${s.ok ? '' : ' miss'}`}>
@@ -243,7 +243,7 @@ export function Debrief() {
                   </div>
                 </div>
               ))}
-              <div className="pane-sub">Meldingen {g.notifications.score} van 10</div>
+              <h3 className="pane-sub">Meldingen {g.notifications.score} van 10</h3>
               <div className="muted">{g.notifications.note}</div>
             </div>
           </section>
@@ -311,7 +311,7 @@ export function Debrief() {
             <div className="pane-h">Waar de expert twijfelde</div>
             <div className="pane-b scroll">
               <div style={{ marginBottom: 12 }}>{run.shift.debrief.doubt}</div>
-              <div className="pane-sub">Wat in het echt langer duurt</div>
+              <h3 className="pane-sub">Wat in het echt langer duurt</h3>
               <ul className="plain">
                 {run.shift.debrief.slow.map((s, i) => (
                   <li key={i}>{s}</li>
@@ -319,7 +319,7 @@ export function Debrief() {
               </ul>
               {friction.length > 0 && (
                 <>
-                  <div className="pane-sub">Wat er deze dienst haperde</div>
+                  <h3 className="pane-sub">Wat er deze dienst haperde</h3>
                   <ul className="plain">
                     {friction.map((r, i) => (
                       <li key={i}>{r}</li>
@@ -329,7 +329,7 @@ export function Debrief() {
               )}
               {run.shift.incidents.some((i) => i.later.length) && (
                 <>
-                  <div className="pane-sub">Wat pas dagen later komt</div>
+                  <h3 className="pane-sub">Wat pas dagen later komt</h3>
                   <ul className="plain">
                     {run.shift.incidents
                       .flatMap((i) => i.later)
@@ -385,13 +385,13 @@ export function Debrief() {
                   </div>
                   {previous.resolution && (
                     <>
-                      <div className="pane-sub">Wat je toen zei anders te doen</div>
+                      <h3 className="pane-sub">Wat je toen zei anders te doen</h3>
                       <div className="field-text">{previous.resolution}</div>
                     </>
                   )}
                   {previous.missed.length > 0 && (
                     <>
-                      <div className="pane-sub">Toen gemist</div>
+                      <h3 className="pane-sub">Toen gemist</h3>
                       <ul className="plain">
                         {previous.missed.map((m) => {
                           const nowOk = g.correctness.items.find((i) => i.id === m)?.ok

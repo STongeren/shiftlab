@@ -115,6 +115,7 @@ export function CustomerFile() {
           className="input"
           style={{ width: 280 }}
           placeholder="Msisdn (316...) of klantnummer"
+          aria-label="Msisdn of klantnummer"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}

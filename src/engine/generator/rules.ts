@@ -630,8 +630,9 @@ SecurityEvent
 | where TimeGenerated > ago(2h)
 | where Operation in ("New-InboxRule", "Set-InboxRule")
 | where Parameters has_any ("RSS Subscriptions", "RSS-abonnementen", "Conversation History", "ForwardTo", "RedirectTo")
+    or Parameters contains '"MoveToFolder","Value":"Archive"'
     or Parameters contains 'DeleteMessage","Value":"True'
-    or Parameters matches regex "(?i)factuur|betaling|iban|rekening|invoice|payment"
+    or Parameters matches regex '(?i)"(SubjectOrBodyContainsWords|SubjectContainsWords)","Value":"[^"]*(factuur|betaling|iban|rekening|invoice|payment)'
 | project TimeGenerated, UserId, ClientIP, Operation, Parameters`,
     evaluate(v) {
       // The audit log arrives late; the rule looks back two hours and fires once the row is in.

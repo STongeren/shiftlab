@@ -2,13 +2,14 @@
 // shift says it is, a careful analyst scores full marks on every level, and a
 // hasty one gets the consequences.
 import { describe, expect, it, afterEach } from 'vitest'
-import { MINUTE } from '../src/engine/generator'
+import { ALL_RULES, MINUTE } from '../src/engine/generator'
+import { runQuery } from '../src/engine/kql'
 import { LEVELS, type LevelId } from '../src/shifts'
 import { Session } from '../src/workplace/session'
 import { useWorkplace } from '../src/workplace/store'
 import { currentIncidents, incidentEntities } from '../src/workplace/incidents'
 import { gradeFromStore } from '../src/workplace/debrief/grade'
-import { runs, seeds } from './bots/seeds'
+import { noteScore, runs, seeds } from './bots/seeds'
 import { tourProgress } from '../src/shifts'
 
 const SMALL = { world: { employees: 160, customers: 300 }, fullHistoryHours: 2, thinHistoryDays: 0 }
@@ -271,6 +272,7 @@ describe('vrijdagmiddag, played through', () => {
       expect(g.speed.items.filter((i) => !i.ok).map((i) => i.title)).toEqual([])
       expect(g.fields.filter((f) => !f.ok).map((f) => f.field)).toEqual([])
       expect(g.consequences).toEqual([])
+      noteScore(g.total)
       expect(g.total).toBe(100)
     })
   }
@@ -351,6 +353,23 @@ describe('vrijdagmiddag, played through', () => {
     expect(said.some((t) => t.includes(`no-reply@${c.lookalike} is uitgevoerd`))).toBe(false)
   })
 
+  it('IT knows admin and service accounts, with or without the domain', () => {
+    const s = session('vrijdag-01', '2a')
+    const p = play(s)
+    const c = s.run!.cast
+    const admin = s.dataset.world.employees.find((e) => e.adminAccount)!.adminAccount!
+    p.at(14)
+    p.triage()
+    const bec = p.incidentOf('Inbox rule', c.victimSam)!
+    p.it('revoke', admin, bec.number)
+    p.it('revoke', `${admin}@noordkabel.example`, bec.number)
+    p.it('revoke', 'svc_backup', bec.number)
+    p.at(30)
+    const said = p.chat('servicedesk').map((m) => m.text)
+    expect(said.some((t) => t.includes('Ik vind geen account'))).toBe(false)
+    expect(said.some((t) => t.includes(`voor ${admin}: opgepakt`))).toBe(true)
+  })
+
   it('cleaning up the mailbox without warning crediteuren still loses the money', () => {
     const s = session('vrijdag-06', '2a')
     const p = play(s)
@@ -396,6 +415,25 @@ describe('vrijdagmiddag, played through', () => {
         ['maker-reset', 'payment-gone', 'rule-stays', 'still-in'].sort(),
       )
       expect(g.consequences.find((x) => x.id === 'payment-gone')!.text).toContain(c.fraudIban)
+      noteScore(g.total)
       expect(g.total).toBeLessThan(40)
     })
+
+  it('the NK-013 query finds the mailbox of every NK-013 alert', () => {
+    const s = session('vrijdag-01', '2a')
+    const now = s.options.shiftStart + 90 * MINUTE
+    s.dataset.ensure(now)
+    const rule = ALL_RULES.find((r) => r.id === 'NK-013')!
+    const q = (text: string) => runQuery(text, { dataset: s.dataset, now }).rows
+    const alerted = new Set(
+      q(`SecurityAlert | where AlertName == "${rule.name}" | project CompromisedEntity`).map((r) =>
+        String(r.CompromisedEntity).toLowerCase(),
+      ),
+    )
+    expect(alerted.size).toBeGreaterThan(0)
+    const found = new Set(
+      q(rule.query.replace('ago(2h)', 'ago(7d)')).map((r) => String(r.UserId).toLowerCase()),
+    )
+    for (const upn of alerted) expect(found.has(upn), upn).toBe(true)
+  })
 })

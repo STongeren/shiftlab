@@ -178,7 +178,7 @@ export function TrainerPanel() {
                     {grade.notifications.score}).
                   </div>
                 )}
-                <div className="pane-sub">Verwachte handelingen</div>
+                <h3 className="pane-sub">Verwachte handelingen</h3>
                 {expected.map((e) => (
                   <div key={e.id} className={`exp${done(e.id) ? '' : ' miss'}`}>
                     <span className={`mark ${done(e.id) ? 'ok' : 'miss'}`}>
@@ -192,7 +192,7 @@ export function TrainerPanel() {
                 ))}
                 {run && run.tourSteps.length > 0 && (
                   <>
-                    <div className="pane-sub">Rondleiding</div>
+                    <h3 className="pane-sub">Rondleiding</h3>
                     {run.tourSteps.map((t, i) => (
                       <div key={t.window} className={`exp${tourDone[i] ? '' : ' miss'}`}>
                         <span className={`mark ${tourDone[i] ? 'ok' : 'miss'}`}>
@@ -207,7 +207,7 @@ export function TrainerPanel() {
                 )}
                 {run && run.shift.incidents.length > 0 && (
                   <>
-                    <div className="pane-sub">Waarheid</div>
+                    <h3 className="pane-sub">Waarheid</h3>
                     {run.shift.incidents.map((inc) => (
                       <div key={inc.id} style={{ marginBottom: 6 }}>
                         <b>{inc.title}</b> <span className="faint">{inc.entry}</span>
@@ -227,7 +227,7 @@ export function TrainerPanel() {
         <section className="pane">
           <div className="pane-h">Wat de collega's zien</div>
           <div className="pane-b scroll">
-            <div className="pane-sub">De zeven vragen van CERT</div>
+            <h3 className="pane-sub">De zeven vragen van CERT</h3>
             {questions.map((q) => (
               <div key={q.id} className={`exp${q.answered ? '' : ' miss'}`}>
                 <span className={`mark ${q.answered ? 'ok' : 'miss'}`}>
@@ -239,7 +239,7 @@ export function TrainerPanel() {
                 </div>
               </div>
             ))}
-            <div className="pane-sub">Wat L2 nu zou zeggen</div>
+            <h3 className="pane-sub">Wat L2 nu zou zeggen</h3>
             {hints.length === 0 ? (
               <div className="muted">Niets; de speler is op koers.</div>
             ) : (
@@ -249,7 +249,7 @@ export function TrainerPanel() {
                 </div>
               ))
             )}
-            <div className="pane-sub">Bekeken</div>
+            <h3 className="pane-sub">Bekeken</h3>
             <div className="small muted">
               Tabellen: {Object.keys(inv.tablesSearched).join(', ') || 'geen'}. Entiteiten:{' '}
               {inv.entities.map((e) => e.value).join(', ') || 'geen'}. Bookmarks: {inv.bookmarks}.
@@ -379,7 +379,7 @@ export function TrainerPanel() {
                 {sent && <span className="saved-mark">ingebracht: {sent}</span>}
               </div>
             </div>
-            <div className="pane-sub">Observatienotitie</div>
+            <h3 className="pane-sub">Observatienotitie</h3>
             <textarea
               className="textarea"
               rows={4}
