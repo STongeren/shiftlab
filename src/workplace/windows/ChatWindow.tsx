@@ -48,8 +48,9 @@ const ACTIONS: {
       ['inbox-rule', 'Postvakregel verwijderen'],
       ['purge', 'Mail uit alle postvakken halen'],
       ['block-sender', 'Afzender of domein blokkeren'],
+      ['app-consent', 'App-toestemming intrekken en app uitschakelen'],
     ],
-    targetLabel: 'Account, afzender of domein',
+    targetLabel: 'Account, afzender, domein of app',
   },
 ]
 

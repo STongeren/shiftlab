@@ -98,7 +98,7 @@ Classification: Undetermined, TruePositive, BenignPositive, FalsePositive. Class
 
 ### OfficeActivity
 
-Microsoft 365 unified audit log via de Office 365-connector. Kolommen: TimeGenerated, RecordType, Operation, OfficeWorkload, ResultStatus, UserId, UserKey, UserType, ClientIP, OfficeObjectId, Parameters, OperationProperties, ClientInfoString, ExternalAccess, OrganizationId, OriginatingServer, Site_Url, SourceFileName, SourceRelativeUrl, ItemType, SessionId, OfficeId.
+Microsoft 365 unified audit log via de Office 365-connector. Kolommen: TimeGenerated, RecordType, Operation, OfficeWorkload, ResultStatus, UserId, UserKey, UserType, ClientIP, OfficeObjectId, Parameters, OperationProperties, ClientInfoString, ExternalAccess, OrganizationId, OriginatingServer, Site_Url, SourceFileName, SourceRelativeUrl, ItemType, SessionId, OfficeId, AppId, ClientAppId.
 
 - **SharePoint** (SharePointFileOperation): FileAccessed, FileModified, FileUploaded, FileDownloaded. ClientIP zonder poort.
 - **Exchange via OWA:**
@@ -106,6 +106,7 @@ Microsoft 365 unified audit log via de Office 365-connector. Kolommen: TimeGener
   - MailItemsAccessed (ExchangeItemAggregated), met MailAccessType Bind of Sync.
 - **Exchange via Outlook op het bureaublad:** UpdateInboxRules (ExchangeItem), met RuleName, RuleCondition, RuleActions en RuleOperation in OperationProperties.
 - **Altijd Exchange:** Send en SoftDelete.
+- **Via een app (REST):** MailItemsAccessed en Send met AppId en ClientAppId van de app en ClientInfoString `Client=REST;Client=RESTSystem;;`. Zo zie je in het postvak welke app las en verstuurde. AppId en ClientAppId staan in de tabelreferentie van Azure Monitor.
 
 De log is traag: gemiddeld 35 minuten tussen de handeling en TimeGenerated in de werkruimte.
 
@@ -144,6 +145,22 @@ ResultType: "0", "70044" (sessie verlopen door aanmeldfrequentie), "50133" (sess
 ### AADUserRiskEvents
 
 Detecties van Identity Protection per gebruiker: Id, RequestId, CorrelationId, UserId, UserPrincipalName, UserDisplayName, RiskEventType, RiskLevel, RiskState, RiskDetail, DetectionTimingType (realtime of offline), Source, Activity, ActivityDateTime, DetectedDateTime, LastUpdatedDateTime, IpAddress, Location (dynamic), AdditionalInfo (dynamic), TokenIssuerType, OperationName, TenantId. TimeGenerated is wanneer de detectie geschreven is; bij offline detecties is dat uren na ActivityDateTime. In de ruis: unfamiliarFeatures (laag, realtime) bij aanmeldingen in het buitenland. In Vrijdagmiddag: anomalousToken (medium, offline) voor het hergebruikte token.
+
+### AuditLogs
+
+Het auditlog van Entra ID: wijzigingen in de directory. Kolommen volgens de tabelreferentie van Azure Monitor: Id, OperationName, OperationVersion, Category, Result, ResultType, ResultSignature, ResultDescription, ResultReason, DurationMs, ActivityDateTime, ActivityDisplayName, AADOperationType, AADTenantId, CorrelationId, Identity, Level, Location, LoggedByService, InitiatedBy, TargetResources en AdditionalDetails (alle drie dynamic), Resource, ResourceGroup, ResourceId, ResourceProvider, SourceSystem.
+
+- **Ruis:** Update user, Add member to group, Remove member from group, Reset user password (door een beheerder), Change user password (door de gebruiker zelf), en af en toe toestemming voor een onschuldige app (alleen User.Read of openid profile).
+- **Toestemming aan een app** zoals de Sentinel-detecties hem lezen: drie rijen onder één CorrelationId. Add service principal (alleen de eerste keer in de tenant), Add delegated permission grant, Consent to application. Category ApplicationManagement, LoggedByService "Core Directory", de gebruiker in InitiatedBy.user (userPrincipalName, ipAddress), de app als ServicePrincipal in TargetResources. In modifiedProperties staat ConsentAction.Permissions met `ConsentType: Principal, Scope: ...`; de detecties parsen precies die twee stukken.
+- **Niet bevestigd:** de volledige tekst van ConsentAction.Permissions (hier alleen ConsentType en Scope), het formaat van Id, en of Add service principal bij gebruikerstoestemming de gebruiker of de app als initiator heeft (hier de gebruiker).
+
+Vertraging: gemiddeld zes minuten.
+
+### MicrosoftGraphActivityLogs
+
+Elke aanroep van Microsoft Graph, door een app namens een gebruiker of namens zichzelf. Kolommen en typen volgens de tabelreferentie: AadTenantId, ApiVersion, AppId, ClientAuthMethod (int: 0 public client, 1 secret, 2 certificaat), ClientRequestId, ConditionalAccessStatus, DeviceId, DurationMs (int), IdentityProvider, IPAddress, Location (de regio die het verzoek afhandelde), OperationId, RequestId, RequestMethod, RequestUri, ResponseSizeBytes (int), ResponseStatusCode (int), Roles, Scopes, ServicePrincipalId, SessionId, SignInActivityId, TenantId, TokenIssuedAt, UniqueTokenId, UserAgent, UserId (de object-id, geen UPN), Wids.
+
+Ruis: Teams en Outlook die profiel, agenda, chats en aanwezigheid ophalen, een fractie van een echte tenant. Vertraging: gemiddeld negen minuten. In het echt moet deze log per tenant worden aangezet en kost hij opslag; veel werkplekken hebben hem niet.
 
 ## Niet in v1
 

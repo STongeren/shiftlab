@@ -454,12 +454,14 @@ const IT_WHAT: Record<string, string> = {
   'inbox-rule': 'Postvakregel verwijderen',
   purge: 'Mail uit de postvakken halen',
   'block-sender': 'Blokkade van de afzender',
+  'app-consent': 'Toestemming intrekken en de app uitschakelen',
 }
 const IT_LABEL: Record<string, string> = {
   revoke: 'sessies intrekken',
   'inbox-rule': 'postvakregel verwijderen',
   purge: 'mail verwijderen',
   'block-sender': 'afzender blokkeren',
+  'app-consent': 'app-toestemming intrekken',
 }
 
 export function describeAction(a: StructuredAction): string {

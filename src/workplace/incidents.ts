@@ -249,6 +249,10 @@ export function parseEntities(alert: Row): Entity[] {
         label = 'Proces'
         break
       }
+      case 'cloud-application':
+        value = String(o.Name ?? o.AppId ?? '')
+        label = 'App'
+        break
       case 'file':
         value = String(o.Name ?? '')
         label = 'Bestand'

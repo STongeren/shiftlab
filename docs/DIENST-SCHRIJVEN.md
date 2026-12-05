@@ -319,6 +319,33 @@ binnenkwam. Een `mail`-inject met `forwarded` zet het origineel met eigen
     auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass' } } }
 ```
 
+### Een aanval die dagen voor de dienst begint
+
+Zondagavond begint op vrijdagmiddag: de phish, de toestemming en het meelezen
+liggen twee dagen voor de dienst. Dat kan, zolang het binnen de geschiedenis
+valt: de werkplek maakt standaard 24 uur volle en zes dagen dunne geschiedenis.
+Leg de rijen met een script-inject op een negatieve `atMin` (vrijdag 15:10 is
+`-3050` voor een dienst op zondag 18:00). De regels lopen ook over die uren:
+een alert van vrijdag is door de weekendploeg al opgepakt en gesloten, zoals in
+het echt.
+
+Twee dingen om op te letten:
+
+- De tijdkiezer van Logs staat op 24 uur. Een query met een eigen filter op
+  TimeGenerated zet hem op "Set in query", zoals in het portaal; zonder filter
+  ziet de speler alleen de laatste dag.
+- Een speeltest met kleine geschiedenis (`thinHistoryDays: 0`) ziet de dagen
+  ervoor niet. Geef de test zoveel dagen als de aanval teruggaat.
+
+### Verzoeken aan IT-beheer
+
+Een `reply`-inject met `to: 'it'` antwoordt op een verzoek uit de chat. De
+soorten (`request`): `revoke` (sessies intrekken en wachtwoord resetten),
+`inbox-rule`, `purge`, `block-sender` en `app-consent` (toestemming aan een app
+intrekken en de app uitschakelen; doel is de naam van de app of de AppId). Een
+doel zonder domein vindt ook het account met domein; een appnaam moet heel
+getypt zijn, dus geef voor "DocuSafe" en "DocuSafe Viewer" elk een antwoord.
+
 ## Lege sjabloon
 
 Kopieer naar `src/shifts/<id>.ts`, voeg de dienst toe aan `src/shifts/index.ts`,

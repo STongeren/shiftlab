@@ -219,6 +219,28 @@ SecurityEvent
 | sort by First asc`,
   },
   {
+    title: 'Toestemming aan apps: wie, welke app, welke rechten (AuditLogs)',
+    table: 'AuditLogs',
+    query: `AuditLogs
+| where TimeGenerated > ago(7d)
+| where OperationName == "Consent to application"
+| extend User = tostring(InitiatedBy.user.userPrincipalName), IP = tostring(InitiatedBy.user.ipAddress), App = tostring(TargetResources[0].displayName)
+| mv-expand Prop = TargetResources[0].modifiedProperties
+| where tostring(Prop.displayName) == "ConsentAction.Permissions"
+| parse tostring(Prop.newValue) with * "ConsentType: " ConsentType ", Scope: " Scope "]" *
+| project TimeGenerated, User, IP, App, ConsentType, Scope
+| sort by TimeGenerated desc`,
+  },
+  {
+    title: 'Wat apps via Microsoft Graph doen, per app, gebruiker en IP',
+    table: 'MicrosoftGraphActivityLogs',
+    query: `MicrosoftGraphActivityLogs
+| where TimeGenerated > ago(3d)
+| summarize Calls = count(), Users = dcount(UserId), Methods = make_set(RequestMethod), First = min(TimeGenerated), Last = max(TimeGenerated) by AppId, IPAddress, UserAgent
+| sort by Calls asc
+| take 20`,
+  },
+  {
     title: 'Risicodetecties per gebruiker (Identity Protection)',
     table: 'AADUserRiskEvents',
     query: `AADUserRiskEvents

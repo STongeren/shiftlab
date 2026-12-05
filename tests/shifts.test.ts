@@ -355,6 +355,7 @@ describe('the senior examples', () => {
       },
       { number: 10802, title: 'Excessive NXDOMAIN from single host' },
       { number: 12301, title: 'Inbox rule hides or moves finance mail' },
+      { number: 12310, title: 'Mail sent through Microsoft Graph by an app outside the allowlist' },
     ]
     for (const shift of SHIFTS) {
       // the seniors name this seed's cast, the way a run fills them in

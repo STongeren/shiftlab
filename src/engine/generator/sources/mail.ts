@@ -24,6 +24,8 @@ export interface MailOptions {
     dkimBroken?: boolean
   }
   to?: Employee
+  /** Outbound only: the outside address it goes to. Default a random partner. */
+  toAddress?: string
   subject?: string
   urls?: string[]
   attachments?: number
@@ -140,7 +142,8 @@ export function emitMail(ctx: HourCtx, t: number, o: MailOptions): Row {
     SenderIPv4: senderIp,
     RecipientEmailAddress:
       direction === 'Outbound'
-        ? `${r.pick(['info', 'klant', 'service', 'm.jansen', 'p.bakker'])}@${r.pick(PARTNER_DOMAINS)}`
+        ? (o.toAddress ??
+          `${r.pick(['info', 'klant', 'service', 'm.jansen', 'p.bakker'])}@${r.pick(PARTNER_DOMAINS)}`)
         : to.email,
     RecipientObjectId: direction === 'Outbound' ? '' : to.objectId,
     Subject:

@@ -441,7 +441,8 @@ describe('rules, decoys and truth', () => {
       })
       expect(result.columns.length, q.title).toBeGreaterThan(0)
     }
-  })
+    // a correctness check on a full dataset, not a timing check: room for a busy machine
+  }, 30_000)
 
   it('runs the KQL of every rule in the engine, the way "Open query in Logs" does', () => {
     const ds = build('rules')

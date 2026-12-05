@@ -90,6 +90,9 @@ export const DEFAULT_TIMING: Record<string, SourceTiming> = {
   EmailPostDeliveryEvents: { skewMs: 0, delayMeanMs: 5 * MINUTE, delaySdMs: 90_000 },
   // The unified audit log is slow: half an hour is normal, more happens.
   OfficeActivity: { skewMs: 0, delayMeanMs: 35 * MINUTE, delaySdMs: 12 * MINUTE },
+  // Entra audit events usually land within minutes; Graph activity takes a little longer.
+  AuditLogs: { skewMs: 0, delayMeanMs: 6 * MINUTE, delaySdMs: 2 * MINUTE },
+  MicrosoftGraphActivityLogs: { skewMs: 0, delayMeanMs: 9 * MINUTE, delaySdMs: 3 * MINUTE },
   DnsEvents: { skewMs: -8_000, delayMeanMs: 2 * MINUTE, delaySdMs: 30_000 },
   CommonSecurityLog: { skewMs: 133_000, delayMeanMs: 90_000, delaySdMs: 30_000 },
   Syslog: { skewMs: 2_000, delayMeanMs: 60_000, delaySdMs: 20_000 },

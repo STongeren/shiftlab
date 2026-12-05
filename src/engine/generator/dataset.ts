@@ -1,4 +1,4 @@
-// The dataset of one shift: a world, twenty-two tables, truth labels and the
+// The dataset of one shift: a world, twenty-four tables, truth labels and the
 // analytics rules that turn rows into alerts and incidents. Rows are generated
 // per hour bucket, in order, the first time a bucket is needed. The same seed
 // gives the same rows, whatever is queried first.
@@ -8,6 +8,7 @@ import { Rng } from './rng'
 import { ALL_RULES, type Rule, type RuleAlert } from './rules'
 import { ALL_SCHEMAS, SCHEMA_BY_NAME } from './schemas'
 import { crmSource } from './sources/crm'
+import { auditSource, graphSource } from './sources/entra'
 import { mailSource } from './sources/mail'
 import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
@@ -28,6 +29,8 @@ export const DEFAULT_SOURCES: Source[] = [
   crmSource,
   officeSource,
   sysmonSource,
+  auditSource,
+  graphSource,
 ]
 
 export interface DatasetOptions {
@@ -379,7 +382,7 @@ export class Dataset {
     }
     const incidentNumber = this.incidentCounter++
     const incidentId = rng.uuid()
-    this.emitAlertRow(rule, a, alertId, t)
+    const alertRow = this.emitAlertRow(rule, a, alertId, t)
     // Like Sentinel, SecurityIncident gets one row per modification. Analysts
     // read it with arg_max(TimeGenerated, *) by IncidentNumber.
     const created = t + 2000
@@ -429,10 +432,11 @@ export class Dataset {
       pickedAt: null,
       owner: null,
     }
-    tracked.rows.push({
-      at: created,
-      row: this.inject('SecurityIncident', created, { ...incident }),
-    })
+    const first = this.inject('SecurityIncident', created, { ...incident })
+    // Sentinel makes the incident out of the alert: it never shows up before its alert does
+    const alertIn = alertRow[INGESTION_COLUMN] as number
+    if ((first[INGESTION_COLUMN] as number) <= alertIn) first[INGESTION_COLUMN] = alertIn + 1000
+    tracked.rows.push({ at: created, row: first })
     this.openIncidents.set(groupKey, tracked)
     // Incidents from earlier shifts were handled by the analysts on duty then.
     // The shift just before may leave one behind; anything older than half a
@@ -566,8 +570,8 @@ export class Dataset {
     }
   }
 
-  private emitAlertRow(rule: Rule, a: RuleAlert, alertId: string, t: number): void {
-    this.inject('SecurityAlert', t, {
+  private emitAlertRow(rule: Rule, a: RuleAlert, alertId: string, t: number): Row {
+    return this.inject('SecurityAlert', t, {
       AlertName: rule.name,
       AlertSeverity: rule.severity,
       AlertType: rule.id,

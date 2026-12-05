@@ -670,4 +670,132 @@ SecurityEvent
       })
     },
   },
+  {
+    id: 'NK-014',
+    ruleGuid: '7a1f0b7e-0014-4c1e-9d2a-000000000014',
+    name: 'User consent to app with mail or offline access scopes',
+    queryPeriod: '01:00:00',
+    severity: 'Medium',
+    tactics: ['CredentialAccess', 'Persistence'],
+    techniques: ['T1528'],
+    description:
+      'A user gave an application delegated access to mail, or a token that keeps working offline. Attackers use consent phishing to read a mailbox without a password; a password reset does not remove the grant. Legitimate apps ask for the same scopes; check the publisher, who consented and from where.',
+    // Imperfect on purpose: it fires on every app with offline_access, verified publisher or not,
+    // and it does not see admin consent for the whole tenant (ConsentType AllPrincipals).
+    query: `AuditLogs
+| where TimeGenerated > ago(1h)
+| where OperationName == "Consent to application"
+| mv-expand Target = TargetResources
+| mv-expand Prop = Target.modifiedProperties
+| where tostring(Prop.displayName) == "ConsentAction.Permissions"
+| parse tostring(Prop.newValue) with * "ConsentType: " ConsentType ", Scope: " Scope "]" *
+| where ConsentType == "Principal"
+| where Scope has_any ("Mail.Read", "Mail.ReadWrite", "Mail.Send", "offline_access")
+| extend User = tostring(InitiatedBy.user.userPrincipalName), IP = tostring(InitiatedBy.user.ipAddress), App = tostring(Target.displayName)
+| project TimeGenerated, User, IP, App, Scope, CorrelationId`,
+    evaluate(v) {
+      const rows = v.rows('AuditLogs', v.hourStart - 3600_000, v.hourEnd).filter((r) => {
+        const ing = r._IngestionTime as number
+        return ing >= v.hourStart && ing < v.hourEnd && r.OperationName === 'Consent to application'
+      })
+      const out: RuleAlert[] = []
+      for (const r of rows) {
+        const targets = (r.TargetResources ?? []) as {
+          id: string
+          displayName: string
+          modifiedProperties?: { displayName: string; newValue: string | null }[]
+        }[]
+        const sp = targets[0]
+        const perm = sp?.modifiedProperties?.find(
+          (p) => p.displayName === 'ConsentAction.Permissions',
+        )?.newValue
+        const m = /ConsentType: (\w+), Scope: ([^\]]*)\]/.exec(perm ?? '')
+        if (!m || m[1] !== 'Principal') continue
+        if (!/\b(Mail\.Read|Mail\.ReadWrite|Mail\.Send|offline_access)\b/.test(m[2])) continue
+        const by = (r.InitiatedBy as { user?: { userPrincipalName: string; ipAddress: string } })
+          ?.user
+        if (!by) continue
+        const appId =
+          (r.AdditionalDetails as { key: string; value: string }[] | undefined)?.find(
+            (d) => d.key === 'AppId',
+          )?.value ?? ''
+        out.push({
+          table: 'AuditLogs',
+          compromisedEntity: by.userPrincipalName,
+          entities: [
+            account(by.userPrincipalName),
+            ip(by.ipAddress),
+            { $id: '6', Type: 'cloud-application', AppId: appId, Name: sp.displayName },
+          ],
+          startTime: r.TimeGenerated as number,
+          endTime: r.TimeGenerated as number,
+          extended: { App: sp.displayName, Scope: m[2].trim() },
+        })
+      }
+      return out
+    },
+  },
+  {
+    id: 'NK-015',
+    ruleGuid: '7a1f0b7e-0015-4c1e-9d2a-000000000015',
+    name: 'Mail sent through Microsoft Graph by an app outside the allowlist',
+    queryPeriod: '04:00:00',
+    severity: 'High',
+    tactics: ['Collection', 'DefenseEvasion'],
+    techniques: ['T1114.002', 'T1656'],
+    description:
+      "An application that is not one of the Microsoft mail clients sent five or more messages in an hour through Microsoft Graph, on behalf of a user. An app with Mail.Send can mail anyone in the user's name without the user knowing.",
+    // Looks back four hours, because the Graph export can run late; each row counts once, in the
+    // hour it arrives. Imperfect on purpose: four messages an hour stay under the threshold, and an app
+    // that sends through Exchange Web Services is not in this table at all.
+    query: `let allowlist = dynamic(["d3590ed6-52b3-4102-aeff-aad2292ab01c", "1fec8e78-bce4-4aaf-ab1b-5451cc387264", "27922004-5251-4030-b22d-91ecd9a37ea4"]);
+MicrosoftGraphActivityLogs
+| where TimeGenerated > ago(4h)
+| where RequestMethod == "POST" and RequestUri has "/sendMail"
+| where AppId !in (allowlist)
+| summarize Sends = count(), First = min(TimeGenerated), Last = max(TimeGenerated) by AppId, UserId, IPAddress
+| where Sends >= 5`,
+    evaluate(v) {
+      const allow = new Set([
+        'd3590ed6-52b3-4102-aeff-aad2292ab01c',
+        '1fec8e78-bce4-4aaf-ab1b-5451cc387264',
+        '27922004-5251-4030-b22d-91ecd9a37ea4',
+      ])
+      const rows = v
+        .rows('MicrosoftGraphActivityLogs', v.hourStart - 4 * 3600_000, v.hourEnd)
+        .filter((r) => {
+          const ing = r._IngestionTime as number
+          return (
+            ing >= v.hourStart &&
+            ing < v.hourEnd &&
+            r.RequestMethod === 'POST' &&
+            String(r.RequestUri).includes('/sendMail') &&
+            !allow.has(String(r.AppId))
+          )
+        })
+      const out: RuleAlert[] = []
+      for (const list of groupBy(rows, (r) => `${r.AppId}|${r.UserId}|${r.IPAddress}`).values()) {
+        if (list.length < 5) continue
+        const first = list[0]
+        const e = v.world.employees.find((x) => x.objectId === first.UserId)
+        if (!e) continue
+        const { start, end } = span(list)
+        out.push({
+          table: 'MicrosoftGraphActivityLogs',
+          compromisedEntity: e.upn,
+          entities: [
+            account(e.upn),
+            ip(String(first.IPAddress)),
+            mailbox(e.email),
+            { $id: '6', Type: 'cloud-application', AppId: String(first.AppId) },
+          ],
+          startTime: start,
+          endTime: end,
+          count: list.length,
+          extended: { AppId: String(first.AppId), Sends: String(list.length) },
+        })
+      }
+      return out
+    },
+  },
 ]

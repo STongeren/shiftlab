@@ -211,3 +211,17 @@ Een derde dienst, vrijdag 13:00 tot 17:00, op niveau 1, 2a en 2b. Een postvak va
 - **De mailservers in de headers bestonden niet.** De Postfix-gateway heette mailgw-ext1 en had een publiek adres; in de CMDB en in DNS heet hij MX-01 (10.30.1.25). De Exchange-servers zaten in het subnet van de scanner, en MBX3-UTR had twee adressen. Nu is de gateway MX-01 en staan MX1-UTR en MBX1 tot en met MBX3 in 10.20.8.0/24.
 - **De teller van de rondleiding** telde afgevinkte stappen ("2/10"), terwijl de tekst stap 3 was. Nu staat er "Stap 3 van 10".
 - Gezien voor blok I: geen favicon (een 404 bij elke start), twee keuzelijsten in het chatpaneel zonder label voor een schermlezer, en kopjes in hoofdletters in de debrief.
+
+### Dienst D: Zondagavond, toestemmingsphishing (v0.2.0, branch dienst-d)
+
+- **Waarom deze dienst.** De aanvaller laat geen wachtwoord intikken maar toestemming geven aan een eigen app. Elke stap is terug te voeren op een bron van Microsoft of MITRE; zie ONTWERP.md, "Dienst D".
+- **Twee nieuwe tabellen.** AuditLogs (Entra-audit, met de toestemming in drie rijen) en MicrosoftGraphActivityLogs (wat de app via Graph deed). OfficeActivity kreeg AppId en ClientAppId, zodat het postvak laat zien welke app las en verstuurde. Kolommen en typen uit de tabelreferenties van Azure Monitor.
+- **Twee nieuwe regels.** NK-014 gaat af op gebruikerstoestemming met Mail.Read, Mail.Send of offline_access. Hij is expres onvolmaakt: hij ziet een geverifieerde agenda-app met offline_access net zo goed. NK-015 gaat af op vijf of meer mails per uur via Graph van een app buiten de lijst van Microsoft-clients. Hij kijkt vier uur terug, omdat de Graph-export kan achterlopen.
+- **De weekendploeg.** NK-014 ging vrijdag al af op de twee toestemmingen. In de geschiedenis zijn die incidenten opgepakt en gesloten zonder dat iemand de grant zag. Wie bij de gesloten incidenten kijkt, ziet het.
+- **Frictie op 2b.** MicrosoftGraphActivityLogs loopt anderhalf uur achter: de regel komt pas na achten, de verzending van 17:40 staat er laat in. AuditLogs en OfficeActivity lopen gewoon. Eerder ontworpen als uitval; vertraging is eerlijker, omdat de lezingen van vrijdag er wel staan.
+- **De les die de debrief geeft.** Een reset helpt niet tegen een grant; sessies intrekken haalt alleen de tokens van nu weg (Microsoft Learn, "Detect and remediate illicit consent grants"). IT zegt dat ook als je alleen om een reset vraagt.
+- **Gevonden tijdens het bouwen:**
+  - de tijdkiezer van Logs ging altijd voor, ook als de query zelf op TimeGenerated filterde. Wie `ago(3d)` typte, zag één dag. Nu werkt het als in het portaal: een eigen filter zet de kiezer op "Set in query";
+  - een incident kon een paar seconden zichtbaar zijn voordat zijn alert binnen was. Wie het in die seconden toewees, kreeg geen entiteiten in het journaal en miste de gescoorde stap. In Sentinel komt het alert altijd eerst; nu ook hier;
+  - de nieuwe regels en de nieuwe kennisbankquery's draaien in de motor; `scripts/rules-selfcheck.ts` controleert dat voor elke regel.
+- **Niet bevestigd** (ook in DATAMODEL): de volledige tekst van ConsentAction.Permissions, het formaat van AuditLogs.Id, en wie de initiator is van Add service principal bij gebruikerstoestemming.
