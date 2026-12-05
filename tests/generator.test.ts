@@ -107,6 +107,29 @@ describe('Entra sign-in details', () => {
     expect(trusted).toBeGreaterThan(0)
   })
 
+  it('a privacy VPN at home is an anonymizedIPAddress risk with MFA passed, from the same few people', () => {
+    const ds = build('privacy-vpn', { fullHistoryHours: 96, thinHistoryDays: 0 })
+    ds.ensure(SHIFT + HOUR)
+    const flagged = ds
+      .table('SigninLogs')
+      .rows.filter((r) => String(r.RiskEventTypes_V2).includes('anonymizedIPAddress'))
+    expect(flagged.length).toBeGreaterThan(1)
+    const users = new Set(flagged.map((r) => String(r.UserPrincipalName)))
+    expect(users.size).toBeLessThanOrEqual(3)
+    for (const r of flagged) {
+      expect(r.ResultType).toBe('0')
+      expect(r.RiskLevelDuringSignIn).toBe('medium')
+      // the exits stay below .20, where no attacker of a shift lives
+      const last = Number(String(r.IPAddress).split('.')[3])
+      expect(String(r.IPAddress).startsWith('203.0.113.') && last >= 2 && last <= 19).toBe(true)
+    }
+    const risk = ds
+      .table('AADUserRiskEvents')
+      .rows.filter((r) => r.RiskEventType === 'anonymizedIPAddress')
+    expect(risk.length).toBe(flagged.length)
+    for (const r of risk) expect(r.DetectionTimingType).toBe('realtime')
+  })
+
   it('a night of work keeps one Entra session across midnight UTC', () => {
     const e = build('session-day').world.employees[0]
     // Tuesday 23:30 and Wednesday 01:30 Amsterdam: one night shift

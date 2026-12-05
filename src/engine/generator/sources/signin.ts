@@ -595,6 +595,77 @@ export const signinSource: Source = {
 }
 
 // ---------------------------------------------------------------------------
+// Privacy VPN: a few colleagues run a consumer VPN at home, also when they open
+// their mail. Identity Protection flags every such sign-in in real time as
+// anonymizedIPAddress (medium), MFA passes, and that is the whole story. It is
+// noise that looks like the start of an attack, and it is why an analyst checks
+// the history of the IP and the person before calling it a takeover.
+// Exits come from 203.0.113.2-19; attackers in the shifts use .20 and up.
+
+const VPN_EXITS: readonly { ip: string; place: SigninOptions['location'] & object }[] = [
+  {
+    ip: '203.0.113.7',
+    place: { city: 'Zurich', state: 'Zurich', country: 'CH', lat: 47.3769, lon: 8.5417 },
+  },
+  {
+    ip: '203.0.113.12',
+    place: { city: 'Stockholm', state: 'Stockholm', country: 'SE', lat: 59.3293, lon: 18.0686 },
+  },
+  {
+    ip: '203.0.113.15',
+    place: { city: 'Frankfurt am Main', state: 'Hessen', country: 'DE', lat: 50.1109, lon: 8.6821 },
+  },
+]
+
+/** The people with the habit: fixed per world, so the same names come back all week. */
+export function vpnHabitUsers(employees: readonly Employee[]): Employee[] {
+  if (employees.length < 50) return []
+  return [17, 211, 1303].map((i) => employees[i % employees.length])
+}
+
+export const privacyVpnSource: Source = {
+  name: 'privacy-vpn',
+  run(ctx) {
+    const r = ctx.rng
+    const local = new Date(ctx.hourStart).getUTCHours() + 1
+    // at home: mornings before work, evenings, weekends; rarely in the night
+    const rate = local >= 7 && local <= 23 ? 0.035 : 0.004
+    for (const e of vpnHabitUsers(ctx.world.employees)) {
+      if (!r.chance(rate * ctx.density)) continue
+      const exit = VPN_EXITS[fnv1a(e.upn) % VPN_EXITS.length]
+      const t = ctx.hourStart + r.int(0, 3599_000)
+      ctx.emit(
+        'SigninLogs',
+        t,
+        signinRow(ctx, e, {
+          ip: exit.ip,
+          resultType: '0',
+          mfaPassed: true,
+          at: t,
+          location: exit.place,
+          networkType: null,
+          risk: 'medium',
+          riskEventTypes: ['anonymizedIPAddress'],
+        }),
+      )
+      ctx.emit(
+        'AADUserRiskEvents',
+        t + r.int(20_000, 90_000),
+        riskEventRow(ctx, e, {
+          type: 'anonymizedIPAddress',
+          level: 'medium',
+          timing: 'realtime',
+          ip: exit.ip,
+          activityAt: t,
+          detectedAt: t + r.int(5_000, 40_000),
+          location: exit.place,
+        }),
+      )
+    }
+  },
+}
+
+// ---------------------------------------------------------------------------
 // Non-interactive sign-ins: the token refreshes of Outlook, Teams and OneDrive
 // that run all day without anyone typing a password. In a real tenant there are
 // ten or more for every interactive sign-in; here about one and a half, so a

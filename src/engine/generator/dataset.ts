@@ -11,7 +11,7 @@ import { crmSource } from './sources/crm'
 import { mailSource } from './sources/mail'
 import { dnsInfraSource, networkSource } from './sources/network'
 import { officeSource } from './sources/office'
-import { nonInteractiveSource, signinSource } from './sources/signin'
+import { nonInteractiveSource, privacyVpnSource, signinSource } from './sources/signin'
 import { sysmonSource } from './sources/sysmon'
 import { windowsSource } from './sources/windows'
 import { DEFAULT_TIMING, HOUR, MINUTE, type SourceTiming, stamp } from './time'
@@ -22,6 +22,7 @@ export const DEFAULT_SOURCES: Source[] = [
   windowsSource,
   signinSource,
   nonInteractiveSource,
+  privacyVpnSource,
   mailSource,
   networkSource,
   dnsInfraSource,
